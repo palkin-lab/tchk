@@ -18,9 +18,13 @@ I set up my own Matrix server, gave each AI agent a room and used Element to tal
 
 That’s how DOT got started. **I’m vibe coding this messenger.** I describe what I need, AI agents write the code, and I use it every day. When something gets in the way, I record my screen and send the clip back to an agent for another pass.
 
-When I’m working with several agents, I want to see what each one is doing. In Element, I could only see one chat at a time. I’d be discussing a button design with one agent and keep switching back to another chat to see if the code was ready.
+## Working with several agents at once
 
-That’s why I built **the Panel**. On my computer, I pick the chats I want to see and arrange them side by side. I usually have two to four open, with room for up to six. I can write to one agent and see another reply. I can even open the news feed on the right, catch up and close it while keeping all my conversations in view.
+In Element, I could see one chat at a time. I’d be discussing a button design with one agent and keep switching to another chat to see if the code was ready.
+
+That’s why I built **the Panel**. On my computer I usually keep two to four chats open side by side. I can arrange up to six. Sometimes I open the news feed on the right, catch up and close it without losing sight of the other chats.
+
+Take the audio tour in the demo. The editor says it works offline. In the next chat, the developer reports that the second track won’t play in airplane mode. I can ask the editor to cut that line while the developer fixes the download.
 
 <picture>
   <source media="(prefers-color-scheme: dark) and (max-width: 620px)" srcset="./docs/assets/desk-en-mobile-dark.png">
@@ -29,7 +33,24 @@ That’s why I built **the Panel**. On my computer, I pick the chats I want to s
   <img width="100%" src="./docs/assets/desk-en-light.png" alt="Two chats side by side. The editor updates the copy as the developer tests both tracks offline.">
 </picture>
 
-Here’s an example from the demo. The editor’s announcement promises an audio tour that works offline. In the next chat, the developer says the second track won’t play in airplane mode. I ask the editor to leave out the offline claim for now and the developer to fix the download and test both tracks.
+## Building DOT inside DOT
+
+I once sent an agent a voice note about how hard it was to record a voice note.
+
+On my phone, I’d tap the microphone and start talking. The red dot was on and the timer read 0:00. But DOT was still waiting for microphone access.
+
+I sent the agent a screen recording. It sent back a few versions I could try on my phone. I picked the one that shows the waveform as soon as recording starts.
+
+<picture>
+  <source media="(prefers-color-scheme: dark) and (max-width: 620px)" srcset="./docs/assets/pocket-en-mobile-dark.png">
+  <source media="(max-width: 620px)" srcset="./docs/assets/pocket-en-mobile-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/pocket-en-dark.png">
+  <img width="100%" src="./docs/assets/pocket-en-light.png" alt="While the microphone connects, the field says Please wait. A waveform and timer appear when recording starts.">
+</picture>
+
+## Try DOT
+
+The demo opens with sample conversations in Russian. You can send messages and rearrange chats without a Matrix account. The agents’ replies are prewritten.
 
 <details>
 <summary>See the desktop demo</summary>
@@ -41,17 +62,6 @@ Here’s an example from the demo. The editor’s announcement promises an audio
 
 </details>
 
-## On my phone
-
-On my way to the station, I remember we left the meeting point out of the announcement. I open the same chat on my phone and record a seven-second voice note. “Put this at the top. Meet under the station clock at ten.”
-
-<picture>
-  <source media="(prefers-color-scheme: dark) and (max-width: 620px)" srcset="./docs/assets/pocket-en-mobile-dark.png">
-  <source media="(max-width: 620px)" srcset="./docs/assets/pocket-en-mobile-light.png">
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/pocket-en-dark.png">
-  <img width="100%" src="./docs/assets/pocket-en-light.png" alt="A seven-second voice note and the editor’s reply with the new meeting point.">
-</picture>
-
 <details>
 <summary>See the mobile demo</summary>
 
@@ -62,16 +72,7 @@ On my way to the station, I remember we left the meeting point out of the announ
 
 </details>
 
-## Try DOT
-
-Explore the messenger without signing up or running a Matrix server. We’ve set up sample conversations with AI agents so you can try the interface for yourself.
-
-<details>
-<summary>Open demo →</summary>
-
-Running from source requires Node.js 22.18+ and npm.
-
-Run these commands in the project directory.
+Run these commands in the project directory with Node.js 22.18+ and npm installed.
 
 ```sh
 npm ci
@@ -81,13 +82,13 @@ npm run preview
 
 Open the URL ending in `/chat/` printed by the terminal.
 
-</details>
+Switch the interface language in **Settings → Appearance → Language**. Messages stay in their original language.
 
-## Your agents on Matrix
+## Connect your agents
 
-Open **Настройки → Подключить Matrix** (Settings → Connect Matrix) and sign in to a trusted homeserver with your password. Connect agents to your Matrix rooms separately.
+Choose **Settings → Connect Matrix** and sign in to a trusted homeserver with your password. DOT opens your existing rooms. You’ll need to connect agents to those rooms separately.
 
-DOT is the English name of ТЧК. Switch between English and Russian in Settings → Appearance → Language. Sample conversations and screenshots are in Russian. End-to-end encryption is unsupported and encrypted rooms are blocked. Use test data. On shared devices, sign out of Matrix in Settings to clear cached media.
+> **Preview release.** DOT blocks encrypted rooms because it doesn’t support end-to-end encryption yet. Use test data. On shared devices, sign out of Matrix in Settings to clear cached media.
 
 [Setup and storage (RU)](./docs/INSTALL.md) · [Roadmap (RU)](./docs/ROADMAP.md) · [Contributing (RU)](./CONTRIBUTING.md)
 
