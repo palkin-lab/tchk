@@ -21,6 +21,18 @@ try {
           colorScheme: engine === webkit ? 'dark' : 'light',
           serviceWorkers: 'block',
         })
+        const checkInstallName = async (lang, name) => {
+          assert.equal(await p.title(), name)
+          for (const key of ['application-name', 'apple-mobile-web-app-title'])
+            assert.equal(await p.locator('meta[name="' + key + '"]').getAttribute('content'), name)
+          const manifest = await p.locator('link[rel="manifest"]').evaluate(async (link) =>
+            (await fetch(link.href)).json(),
+          )
+          assert.equal(manifest.lang, lang)
+          assert.equal(manifest.name, name)
+          assert.equal(manifest.short_name, name)
+          for (const key of ['id', 'scope', 'start_url']) assert.equal(manifest[key], '/chat/')
+        }
         const errors = []
         p.on('pageerror', (e) => {
           console.log(e.message.slice(0, 130))
@@ -58,7 +70,7 @@ try {
         try {
           await p.goto(url)
           await p.locator('.workspace').waitFor()
-          assert.equal(await p.title(), 'DOT')
+          await checkInstallName('en', 'DOT')
           await click(row)
           const active = p.locator('[data-pane="' + chat + '"]')
           const input = active.locator('textarea')
@@ -92,12 +104,13 @@ try {
           await pane.getByText('Язык', { exact: true }).first().waitFor()
           assert.equal(await clock.innerText(), '12 часов')
           assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-          assert.equal(await p.title(), 'ТЧК')
+          await checkInstallName('ru', 'ТЧК')
           if (process.env.SHOTS)
             await p.screenshot({
               path: process.env.SHOTS + '/' + engine.name() + width + 'ru.png',
             })
           await selectLanguage(pick, 'en')
+          await checkInstallName('en', 'DOT')
           await pane.getByText('Language', { exact: true }).first().waitFor()
           assert.equal(
             await p.evaluate(
@@ -124,7 +137,7 @@ try {
           await p.reload()
           await input.waitFor()
           assert.equal(await input.inputValue(), 'Draft · Черновик')
-          assert.equal(await p.title(), 'ТЧК')
+          await checkInstallName('ru', 'ТЧК')
           assert.equal(await p.evaluate(() => localStorage.getItem('tchk.interface.timeFormat')), 'h12')
           const stamps = await active.locator('article .meta > button').allTextContents()
           assert(stamps.some(t => /[ap]\.?\s*m/i.test(t)), JSON.stringify(stamps))

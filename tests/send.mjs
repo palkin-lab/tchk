@@ -2,6 +2,7 @@ import { watchSendIndicators } from './send-indicators.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium, webkit } from 'playwright'
+import { expect } from 'playwright/test'
 import { preview } from 'vite'
 
 const photos = Array.from({ length: 10 }, (_, i) => ({
@@ -235,17 +236,12 @@ async function run(browser, width, origin) {
       }
       await first
       if (files.length) await done.nth(files.length - 1).waitFor()
-      await button.evaluate(async (el) => {
-        getComputedStyle(el).opacity
-        await Promise.all(el.getAnimations().map((a) => a.finished))
-      })
+      // Pointer transitions can be replaced while the send button is disabled.
+      // Check the visible result without depending on a specific animation instance.
+      await expect(button).toHaveCSS('opacity', '0.34')
       assert.equal(state.uploads.length, start + count)
       assert(await button.isDisabled())
       assert(await arrow.isVisible())
-      assert.equal(
-        await button.evaluate((el) => getComputedStyle(el).opacity),
-        '0.34',
-      )
       const status = root.locator('footer [role=status].sr-only')
       assert(
         await status.evaluate(

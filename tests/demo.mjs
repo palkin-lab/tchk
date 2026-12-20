@@ -178,6 +178,11 @@ try {
         await p.reload()
         await p.locator('.workspace').waitFor()
         assert.equal(await p.title(), 'DOT')
+        const installName = await p.locator('link[rel="manifest"]').evaluate(async (link) => {
+          const response = await fetch(link.href)
+          return (await response.json()).name
+        })
+        assert.equal(installName, 'DOT')
         await p.locator('aside [title="Settings"]').click()
         await p.locator('.language-picker:visible').first().click()
         await p.locator('.language-options [data-language=ru]').click()

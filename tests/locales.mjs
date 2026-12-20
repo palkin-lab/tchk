@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { locales, resolveLanguage, tr, ui } from '../src/i18n.ts'
-import { readdirSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 
 const keys = Object.keys(locales.en.translation)
 const plural = /_(zero|one|two|few|many|other)$/
@@ -20,7 +20,13 @@ assert.equal(resolveLanguage(['ru-RU']), 'ru')
 assert.equal(resolveLanguage(['bad tag', 'en-GB']), 'en')
 assert.equal(resolveLanguage(['zz-ZZ', 'ru']), 'ru')
 assert.equal(resolveLanguage([]), 'en')
+const baseManifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'))
 for (const [id, { translation, dir }] of Object.entries(locales)) {
+  const suffix = id === 'ru' ? '' : '.' + id
+  const manifest = JSON.parse(readFileSync('public/manifest' + suffix + '.webmanifest', 'utf8'))
+  assert.deepEqual(manifest, {
+    ...baseManifest, lang: id, name: translation.brand, short_name: translation.brand,
+  })
   assert.ok(['rtl', 'ltr'].includes(dir))
   const rules = new Intl.PluralRules(id)
   const expected = keys.filter((k) => !plural.test(k))

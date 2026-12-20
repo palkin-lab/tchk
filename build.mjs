@@ -7,7 +7,7 @@ const assets = fs.readdirSync('dist/assets').map((f) => 'assets/' + f)
 const files = [
   '',
   'theme.js',
-  'manifest.webmanifest',
+  ...fs.readdirSync('dist').filter((f) => f.endsWith('.webmanifest')).sort(),
   'icon.svg',
   'icon-dark.svg',
   'icon-180.png',

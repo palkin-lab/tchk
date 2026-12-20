@@ -94,6 +94,11 @@ function apply() {
   root.dir = locales[language].dir
   void ui.changeLanguage(language)
   document.title = tr('brand')
+  // Keep the original URL for existing Russian installs. All locales share one app ID.
+  const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')
+  const suffix = language === 'ru' ? '' : '.' + language
+  const href = '/chat/manifest' + suffix + '.webmanifest'
+  if (manifest && manifest.getAttribute('href') !== href) manifest.href = href
   document
     .querySelectorAll(
       'meta[name="application-name"],meta[name="apple-mobile-web-app-title"]',

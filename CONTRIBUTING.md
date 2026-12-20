@@ -22,11 +22,12 @@ Only repository collaborators can open issues and pull requests. See [SECURITY.m
 
 1. Создайте в `src/locales` файл с тегом языка BCP 47, например `de.json`. Возьмите за основу `en.json`. Сохраните названия ключей и подстановки вроде `{{name}}`. Для счётчиков добавьте формы из `Intl.PluralRules` выбранного языка. Переводите целые фразы. Скриншоты, имена и сообщения пользователей в словарь не входят.
 2. Подключите JSON в `src/i18n.ts` по образцу существующих импортов. В `locales` укажите тег, самоназвание, направление `ltr` или `rtl` и перевод. Пункт в настройках появится автоматически. Для локалей с разными письменностями используйте отдельные теги.
-3. Выполните `npm run build`, затем `npm run test:locales`. Проверьте экран входа, настройки, чат и панель в обеих темах. На ширине 320 px проверьте длинные подписи. Для письма справа налево проверьте стрелку назад, жесты, код, адреса и сообщения со смешанным текстом.
+3. Скопируйте `public/manifest.en.webmanifest` в `public/manifest.de.webmanifest` для немецкого или укажите свой тег вместо `de`. Задайте тег в `lang` и значение `brand` из словаря в `name` и `short_name`. Сохраните пути, идентификатор и значки приложения.
+4. Выполните `npm run build`, затем `npm run test:locales`. Проверьте экран входа, настройки, чат и панель в обеих темах. На ширине 320 px проверьте длинные подписи. Для письма справа налево проверьте стрелку назад, жесты, код, адреса и сообщения со смешанным текстом.
 
 ### Adding a language
 
-Copy `src/locales/en.json` to a new file named after the BCP 47 language tag. Preserve interpolation variables and include the plural categories for your locale. Import the dictionary in `src/i18n.ts` and register its native name, writing direction and translation in `locales`. Run `npm run build` and `npm run test:locales`. Check small screens, both themes and navigation gestures.
+Copy `src/locales/en.json` to a new file named after the BCP 47 language tag. Preserve interpolation variables and include the plural categories for your locale. Import the dictionary in `src/i18n.ts` and register its native name, writing direction and translation in `locales`. Copy `public/manifest.en.webmanifest` using the new language tag in place of `en`. Set `lang` to the tag and both `name` and `short_name` to the dictionary’s `brand`. Keep the app ID, paths and icons unchanged. Run `npm run build` and `npm run test:locales`. Check small screens, both themes and navigation gestures.
 
 ## Проверить отправку
 
