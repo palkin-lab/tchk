@@ -1,0 +1,81 @@
+
+
+/* Страховка от горизонтального уезда страницы: ленты с прокруткой в Safari
+   на iOS умеют распирать родителя. clip, а не hidden: hidden делает body
+   скролл-контейнером и убивает sticky у сайдбара. */
+body { overflow-x: clip; }
+
+@layer components {
+  /* Поля страницы не меньше выреза камеры и «хваталки» снизу. В альбомной
+     ориентации вырез сбоку, поэтому бока считаются тоже. max(), а не
+     env(): на устройстве без выреза инсет нулевой, поля не должны схлопнуться.
+     Сверху на телефоне отступа нет: его вместе с safe-area даёт липкая
+     AppHeader (см. шапку файла). */
+  .app-shell {
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+    padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+  }
+  /* Нижняя панель вкладок на телефоне (Tab Bar iOS, 49pt + «хваталка»).
+     Контенту снизу оставляем её высоту плюс обычное поле: иначе последняя
+     карточка уезжает под стекло. Консоли меряют низ по padding-bottom
+     .app-shell (bottomGap в App.tsx) — им отдельно ничего не нужно. */
+  :root { --tabbar-h: 49px; }
+  .tab-bar {
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  @media (max-width: 767px) and (not (pointer: fine)) {
+    .app-shell { padding-bottom: calc(var(--tabbar-h) + max(1rem, env(safe-area-inset-bottom))); }
+  }
+  @media (min-width: 768px), (pointer: fine) {
+    .app-shell {
+      padding-left: max(1.5rem, env(safe-area-inset-left));
+      padding-right: max(1.5rem, env(safe-area-inset-right));
+      padding-top: max(2rem, env(safe-area-inset-top));
+      padding-bottom: max(2rem, env(safe-area-inset-bottom));
+    }
+  }
+
+
+  .safe-pane {
+    padding-left: max(0.5rem, env(safe-area-inset-left));
+    padding-right: max(0.5rem, env(safe-area-inset-right));
+    padding-top: max(0.5rem, env(safe-area-inset-top)) !important;
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom)) !important;
+  }
+
+  /* Навигация с прокруткой без видимой полосы: в свёрнутом сайдбаре (кнопки
+     38×38) нативная полоса съедала треть ширины. Колесо, тачпад и клавиши
+     работают. Тот же приём — для горизонтальных лент (добавь
+     overscroll-behavior-x: contain). */
+  .nav-scroll { scrollbar-width: none; }
+  .nav-scroll::-webkit-scrollbar { display: none; }
+
+  /* Узкое окно на компьютере (мышь, pointer: fine) остаётся десктопом: нижних
+     вкладок и мобильных полей нет, см. переопределение md: в macos-theme.css.
+     Телефон в альбомной ориентации попадает по ширине в md: и получает
+     десктопную раскладку с сайдбаром на 13rem и мелкими кнопками. Признак
+     телефона — мало высоты и грубый указатель, а не orientation: landscape
+     (ноутбук тоже landscape). Тот же запрос держи в JS:
+     const TABBAR_MQ = "(max-width: 767px) and (not (pointer: fine)), (max-height: 500px) and (pointer: coarse)"
+     Классы .side-nav / .tab-bar / .app-grid ставь на соответствующие
+     элементы каркаса. В альбомной панель вкладок ниже (32pt, как в iOS),
+     иконка рядом с подписью: высоты там и так мало. */
+  @media (max-height: 500px) and (pointer: coarse) {
+    :root { --tabbar-h: 34px; }
+    .app-shell { padding-bottom: calc(var(--tabbar-h) + max(0.5rem, env(safe-area-inset-bottom))); }
+    /* верх только там, где шапка не липкая (с 768px), как и в портрете */
+    @media (min-width: 768px) {
+      .app-shell { padding-top: max(0.5rem, env(safe-area-inset-top)); }
+    }
+    .side-nav { display: none !important; }
+    .tab-bar { display: flex !important; }
+    /* !important: утилиты flex-col и text-[10px] в слое выше этого */
+    .tab-bar:not(.tab-capsule) .tab-bar-item { flex-direction: row !important; gap: 0.375rem !important; font-size: 12px !important; }
+    .tab-bar:not(.tab-capsule) .tab-bar-item svg { width: 1.25rem !important; height: 1.25rem !important; }
+    .app-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  }
+}

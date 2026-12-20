@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check commit history and working tree for secrets
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --proto '=https' -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/gitleaks" git --redact=100 --log-opts="--all" .
+          "$RUNNER_TEMP/gitleaks" dir --redact=100 .
+      - name: Scan locked dependencies including development tools
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --proto '=https' -o trivy.tar.gz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz' | sha256sum -c -
+          tar -xzf trivy.tar.gz trivy
+          mkdir deps
+          cp "$GITHUB_WORKSPACE"/package{,-lock}.json deps/
+          ./trivy fs --scanners vuln --include-dev-deps --severity HIGH,CRITICAL --exit-code 1 --no-progress deps
+      - name: Check npm advisories
+        if: ${{ !cancelled() }}
+        run: npm audit --audit-level=high
+
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.x'
+      - run: npm ci
+      - run: npm run build
+      - name: Check source and web build for private installation data
+        run: node tests/distribution.mjs
+      - name: Scan built assets for secrets
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --proto '=https' -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks dir --redact=100 "$GITHUB_WORKSPACE/dist"
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm test
+      - run: npm run test:locales

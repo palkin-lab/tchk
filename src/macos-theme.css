@@ -1,0 +1,365 @@
+/*
+ * macOS/iOS-тема для shadcn/ui (base-nova) + Tailwind CSS v4.
+ *
+ * Когда использовать: нужно, чтобы shadcn-интерфейс выглядел как настройки
+ * macOS/iOS: серый сгруппированный фон, белые группы строк, стекло, тумблеры
+ * Apple. Подключается вместо блоков темы в index.css (@custom-variant dark,
+ * @theme inline, :root, .dark, @layer base), импорты tailwindcss,
+ * tw-animate-css, shadcn/tailwind.css и шрифта Geist остаются. См. README.md.
+ *
+ * Решения, которые здесь зашиты:
+ *  - Акцент монохромный: primary, кольцо фокуса и тумблер чёрные в светлой
+ *    теме и белые в тёмной. Системный синий не используется нигде.
+ *  - Шрифт: -apple-system на Mac и iPhone даёт SF Pro, везде остальное
+ *    Geist. system-ui сознательно нет: он подтянул бы Segoe UI и DejaVu.
+ *  - Цвет только по смыслу: зелёный — статус «работает», красный — ошибка
+ *    или лимит от 90%. Кольца лимитов — три оттенка основного цвета.
+ *
+ * Красный — свой «кирпичный», не systemRed: #d1453b даёт на белом 4.54:1,
+ * #e5615a на #1c1c1e — 5.01:1 (systemRed текстом не дотягивает до 4.5:1).
+ *
+ * Происхождение цифр. [HIG] — из таблиц Apple: Green, Gray
+ * (color#Specifications), строка 44pt и текст 17/13 (typography, accessibility).
+ * [ИНТ] — наша интерпретация, Apple цифру не публикует:
+ *  - полупрозрачные label / secondaryLabel / separator / fill
+ *    (rgb(60 60 67 / .6) и т.п.) — значения UIKit-рантайма, известные по
+ *    замерам. Оставлены, потому что дают узнаваемый вид Apple;
+ *  - чёрный фон страницы в тёмной теме (как в iOS);
+ *  - тумблер 51×31 / 38×23, строка 40 и 14/12 на десктопе — по замеру;
+ *  - размытие стекла 24px / 180%.
+ * Подробности и ссылки — references/hig-tokens.md.
+ */
+
+@custom-variant dark (&:is(.dark *));
+
+
+@custom-variant md {
+  /* блоком: в короткой записи Tailwind режет условие по запятой */
+  @media (min-width: 48rem), (pointer: fine) { @slot; }
+}
+@custom-variant max-md (@media (max-width: 47.99rem) and (not (pointer: fine)));
+
+@theme inline {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Geist Variable", sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-background-elevated: var(--background-elevated);
+  --color-card-elevated: var(--card-elevated);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Роли Apple, которых нет в shadcn: bg-grouped, bg-cell, bg-fill,
+     bg-separator, bg-success, text-warning, bg-glass. */
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  /* Текст статуса на тонированной плашке (StatusBadge, фон 12 % цвета): */
+  --color-success-ink: var(--success-ink);
+  --color-destructive-ink: var(--destructive-ink);
+  --color-warning-ink: var(--warning-ink);
+  --color-separator: var(--separator);
+  --color-grouped: var(--grouped);
+  --color-cell: var(--cell);
+  --color-fill: var(--fill);
+  --color-glass: var(--glass);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+}
+
+:root {
+  color-scheme: light;
+  --radius: 10px;                            /* база шкалы; угол группы и карточки — rounded-xl, 14px */
+
+  --background: #f2f2f7;                     /* systemGroupedBackground */
+  --foreground: #000000;                     /* label */
+  --card: #ffffff;                           /* secondarySystemGroupedBackground */
+  --card-foreground: #000000;
+  --popover: #ffffff;
+  --popover-foreground: #000000;
+  --primary: oklch(0.205 0 0);               /* монохромный акцент, не systemBlue */
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: rgb(120 120 128 / 0.12);      /* tertiarySystemFill: серая кнопка */
+  --secondary-foreground: #000000;
+  --muted: rgb(120 120 128 / 0.12);
+  --muted-foreground: rgb(60 60 67 / 0.6);   /* secondaryLabel */
+  --accent: rgb(120 120 128 / 0.16);         /* выделение строки и пункта меню */
+  --accent-foreground: #000000;
+  --destructive: #d1453b;                    /* кирпичный [ИНТ], 4.54:1 на белом */
+  --border: rgb(60 60 67 / 0.29);            /* separator */
+  --input: rgb(120 120 128 / 0.16);
+  --ring: #6c6c70;                           /* Gray IC [HIG]: фокус 4.7:1 на фоне, 5.2:1 на ячейке (3:1 WCAG 1.4.11) */
+
+  /* Кольца и графики: 100 / 75 / 50% основного цвета. Красный за 90%
+     ставит разметка (activity-rings.tsx), не тема. */
+  --chart-1: var(--foreground);
+  --chart-2: color-mix(in oklab, var(--foreground) 75%, transparent);
+  --chart-3: color-mix(in oklab, var(--foreground) 50%, transparent);
+  --chart-4: color-mix(in oklab, var(--foreground) 30%, transparent);
+  --chart-5: color-mix(in oklab, var(--foreground) 20%, transparent);
+
+  /* Для штатного Sidebar из shadcn. Стеклянный вариант — glass-sidebar.tsx. */
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--separator);
+  --sidebar-ring: var(--ring);
+
+  --success: #34c759;                        /* Green [HIG], только статусы */
+  --warning: #c55300;                        /* Orange IC [HIG]: 4.5:1 на белой ячейке */
+  /* Чернила статусов для текста на плашке 12 % поверх белой ячейки (расчёт 10.10.2026):
+     зелёный 4.9:1, красный 5.0:1, оранжевый 4.6:1. Green IC #248a3d там только 4.0:1. */
+  --success-ink: #1f7a35;
+  --destructive-ink: #b8322a;
+  --warning-ink: #b34b00;
+  --separator: rgb(60 60 67 / 0.29);
+  /* Фон страницы обеих тем лежит в :root: диск смены темы красится в фон
+     темы, в которую переходим, пока на <html> ещё старая. */
+  --grouped-light: #f2f2f7;
+  --grouped-dark: #000000;
+  --grouped: var(--grouped-light);
+  --cell: #ffffff;
+  --fill: rgb(120 120 128 / 0.2);            /* systemFill: выключенный тумблер, дорожки */
+  --glass: rgb(255 255 255 / 0.62);
+
+  /* Поднятый слой — диалоги, как листы iOS. DialogContent подставляет их
+     вместо --background, --card и --destructive. В светлой теме совпадают. */
+  --background-elevated: var(--background);
+  --card-elevated: var(--card);
+  --destructive-elevated: var(--destructive);
+
+  /* Метрики строк и тумблера. Телефон — iOS: строка 44pt, текст 17/13 [HIG],
+     тумблер 51×31 [ИНТ, замер]. С 768px или с мышью — ближе к macOS: 40, 14/12, 38×23 [ИНТ]. */
+  --row-h: 44px;
+  --row-px: 16px;
+  --row-label: 17px;
+  --row-hint: 13px;
+  --switch-w: 51px;
+  --switch-h: 31px;
+  --thumb: 27px;
+}
+
+@media (min-width: 768px), (pointer: fine) {
+  :root {
+    --row-h: 40px;
+    --row-px: 14px;
+    --row-label: 14px;
+    --row-hint: 12px;
+    --switch-w: 38px;
+    --switch-h: 23px;
+    --thumb: 19px;
+  }
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: #000000;                     /* фон страницы как в iOS [ИНТ] */
+  --foreground: #ffffff;
+  --card: #1c1c1e;
+  --card-foreground: #ffffff;
+  --popover: #2c2c2e;                        /* поднятый слой светлее, как в HIG */
+  --popover-foreground: #ffffff;
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: rgb(118 118 128 / 0.24);
+  --secondary-foreground: #ffffff;
+  --muted: rgb(118 118 128 / 0.24);
+  --muted-foreground: rgb(235 235 245 / 0.6);
+  --accent: rgb(118 118 128 / 0.28);
+  --accent-foreground: #ffffff;
+  --destructive: #e5615a;                    /* кирпичный [ИНТ], 5.01:1 на #1c1c1e */
+  --border: rgb(84 84 88 / 0.65);
+  --input: rgb(120 120 128 / 0.32);
+  --ring: oklch(0.556 0 0);                  /* 4.4:1 на #000, 3.6:1 на #1c1c1e */
+
+  --success: #30d158;                        /* Green dark [HIG] */
+  --warning: #ff9230;                        /* Orange dark [HIG] */
+  --success-ink: #30d158;                    /* 6.8:1 на плашке 12 % поверх #1c1c1e */
+  --destructive-ink: #ef7a73;                /* 5.4:1; сам --destructive там 4.3:1 */
+  --warning-ink: #ff9230;                    /* 6.2:1 */
+  --separator: rgb(84 84 88 / 0.65);
+  --grouped: var(--grouped-dark);
+  --cell: #1c1c1e;
+  --fill: rgb(120 120 128 / 0.36);
+  --glass: rgb(28 28 30 / 0.62);
+
+  --background-elevated: #1c1c1e;            /* systemBackground elevated [HIG] */
+  --card-elevated: #2c2c2e;                  /* secondarySystemBackground elevated [HIG] */
+  --destructive-elevated: #ef7a73;           /* 4.68:1 на secondary поверх #1c1c1e, 5.11:1 на #2c2c2e */
+}
+
+/* Повышенный контраст (настройка ОС): серый текст и разделители темнее.
+   secondaryLabel по умолчанию даёт на белом около 3.5:1, здесь около 5:1. */
+@media (prefers-contrast: more) {
+  :root {
+    --muted-foreground: #6c6c70;             /* Gray, increased contrast [HIG] */
+    --separator: rgb(60 60 67 / 0.5);
+    --border: rgb(60 60 67 / 0.5);
+    --destructive: #c4392f; /* 5.29:1 на белом, 4.59:1 на secondary */
+  }
+  .dark {
+    --muted-foreground: #aeaeb2;
+    --separator: rgb(140 140 145 / 0.8);
+    --border: rgb(140 140 145 / 0.8);
+    --destructive: #ef7a73; /* 6.24:1 на #1c1c1e, 4.71:1 на secondary */
+    --destructive-elevated: #f59a94; /* 6.04:1 на secondary поверх #1c1c1e, 6.59:1 на #2c2c2e */
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* Уменьшение движения (настройка ОС): переходы и анимации, включая тосты
+   и тумблеры, становятся мгновенными. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Смена темы кругом от кнопки (theme-toggle.tsx, themeDisk). Диск привязан
+   к нажатой кнопке через anchor positioning: центр задаёт вёрстка, JS
+   координат не считает, поэтому масштаб Windows, zoom и браузер центр не
+   сдвигают.
+   Фон: фон страницы темы, в которую переходим. */
+.theme-disk {
+  position: fixed;
+  position-anchor: --theme-origin;
+  left: anchor(center);
+  top: anchor(center);
+  /* радиус = диагональ окна: закрывает окно из любой точки и не растёт
+     впустую, иначе видимая часть роста сжимается в первую треть времени */
+  --disk-r: hypot(100vw, 100vh);
+  width: calc(2 * var(--disk-r));
+  height: calc(2 * var(--disk-r));
+  /* центр диска на центре кнопки; margin, а не translate: сборка Tailwind
+     выбрасывает свойство translate из обычного CSS */
+  margin: calc(-1 * var(--disk-r)) 0 0 calc(-1 * var(--disk-r));
+  transform: scale(0);
+  border-radius: 50%;
+  background: var(--grouped-light);
+  pointer-events: none;
+  z-index: 2147483000;
+}
+.theme-disk[data-to="dark"] { background: var(--grouped-dark); }
+
+/* Стекло: полупрозрачная подложка с размытием и насыщением, как materials
+   в HIG. Цифр размытия Apple не публикует, 24px/180% — наш выбор. Без
+   backdrop-filter и при «Уменьшить прозрачность» подложка непрозрачная.
+   Это @utility, а не обычный класс: утилита живёт в слое и работает с
+   вариантами (max-md:glass). Класс вне слоя перебил бы любые утилиты. */
+@utility glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background: var(--cell);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    background: var(--cell);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Разделитель строк с отступом: от начала текста до правого края, толщиной
+   в физический пиксель. У последней строки группы его нет. Отступ слева
+   меняется переменной --sep-inset (например, под иконку строки). */
+@utility inset-sep {
+  position: relative;
+
+  &::after {
+    content: "";
+    position: absolute;
+    left: var(--sep-inset, var(--row-px));
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: var(--separator);
+    transform: scaleY(0.5);
+    transform-origin: bottom;
+    pointer-events: none;
+  }
+  &:last-child::after {
+    display: none;
+  }
+}
+
+/* Строка внутри белой группы карточки (CardContent shadcn): во всю ширину группы,
+   без своей рамки, с разделителем от начала текста до правого края — вместо
+   «ящика в ящике» (строка в рамке внутри белой плашки). У последней строки
+   разделителя нет. Отступ разделителя меняется --sep-inset (под иконку). */
+@utility group-row {
+  position: relative;
+  margin-inline: calc(var(--card-spacing) * -1);
+  padding-inline: var(--card-spacing);
+
+  &::after {
+    content: "";
+    position: absolute;
+    left: var(--sep-inset, var(--card-spacing));
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: var(--separator);
+    transform: scaleY(0.5);
+    transform-origin: bottom;
+    pointer-events: none;
+  }
+  &:last-child::after {
+    display: none;
+  }
+}

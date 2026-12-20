@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict'
+import { chromium, webkit } from 'playwright'
+import { preview } from 'vite'
+import { readdirSync } from 'node:fs'
+const server = await preview({
+  base: '/chat/',
+  preview: { host: '127.0.0.1', port: 0 },
+})
+const origin = 'http://127.0.0.1:' + server.httpServer.address().port
+const allow = new Set([
+  '/chat/',
+  ...readdirSync('dist', { recursive: true }).map((path) => '/chat/' + path),
+])
+try {
+  for (const engine of [chromium, webkit]) {
+    const browser = await engine.launch()
+    try {
+      for (const width of [1200, 393]) {
+        const mobile = width < 700
+        console.log(engine.name(), width, 'web')
+        const ctx = await browser.newContext({ locale: 'ru-RU',
+          viewport: { width, height: 810 },
+          isMobile: mobile,
+          hasTouch: mobile,
+          serviceWorkers: 'block',
+        })
+        const p = await ctx.newPage()
+        const errors = [],
+          requests = []
+        p.setDefaultTimeout(5000)
+        p.on('pageerror', (e) => {
+          console.error(e.message.slice(0, 180))
+          errors.push(e.message.slice(0, 180))
+        })
+        p.on('console', (m) => {
+          if (m.type() === 'error') console.error(m.text().slice(0, 190))
+        })
+        ctx.on('request', (req) => {
+          const u = new URL(req.url())
+          if (
+            ['http:', 'https:'].includes(u.protocol) &&
+            (u.origin !== origin || !allow.has(u.pathname))
+          )
+            requests.push(u.pathname)
+        })
+        await ctx.route('**/*', (route) => {
+          const req = route.request(),
+            u = new URL(req.url())
+          if (
+            req.method() === 'GET' &&
+            u.origin === origin &&
+            allow.has(u.pathname)
+          )
+            return route.continue()
+          requests.push(req.url().slice(0, 160))
+          return route.abort()
+        })
+        await p.goto(origin + '/chat/')
+        await p.locator('.workspace').waitFor()
+        await p.evaluate(() => document.fonts.ready)
+        await p.waitForTimeout(300)
+        if (process.env.SHOTS)
+          await p.screenshot({
+            path: process.env.SHOTS + '/' + engine.name() + width + '.png',
+          })
+        assert.equal(
+          await p
+            .locator('input[type=password],input[autocomplete=username]')
+            .count(),
+          0,
+        )
+        if (mobile) {
+          assert.equal(await p.locator('.panel-link').count(), 0)
+          assert.equal(await p.locator('.workspace.multi').count(), 0)
+          await p.locator('aside .room').filter({ hasText: 'Редактор' }).first().tap()
+        } else await p.locator('.panel-link').waitFor()
+        const chat = p.locator('.chat[data-pane=editor]')
+        await chat.locator('textarea').waitFor()
+        const developer = p.locator('.chat[data-pane=developer]')
+        if (!mobile) assert(await developer.isVisible())
+        await chat.locator('textarea').fill('Проверяю демо без сети')
+        await chat
+          .getByRole('button', { name: 'Отправить', exact: true })
+          .click()
+        const bubble = chat.locator('article.mine > .bubble').last()
+        await bubble
+          .getByText('Проверяю демо без сети', { exact: true })
+          .waitFor()
+        await p.waitForTimeout(550)
+        await bubble.locator('.meta > button').click()
+        await p.locator('.message-reactions button').first().click()
+        await bubble.locator('.reaction-strip button.sel').waitFor()
+        await p.waitForTimeout(300)
+        if (mobile) {
+          await chat.getByRole('button', { name: 'Все чаты' }).tap()
+          await p.locator('aside .room').filter({ hasText: 'Разработчик' }).first().tap()
+        }
+        await developer.locator('textarea').fill('Мой черновик')
+        if (!mobile) {
+          await developer.locator('.clip-island').click()
+          const chooser = p.waitForEvent('filechooser')
+          await p.getByRole('menuitem', { name: 'Файл', exact: true }).click()
+          await (
+            await chooser
+          ).setFiles({
+            name: 'example.txt',
+            mimeType: 'text/plain',
+            buffer: Buffer.from('sample'),
+          })
+          await developer.locator('.file-tray').waitFor()
+          await developer
+            .getByRole('button', { name: 'Отправить', exact: true })
+            .click()
+          await developer
+            .locator('.download')
+            .filter({ hasText: 'example.txt' })
+            .waitFor()
+          await p.waitForTimeout(500)
+          await developer.locator('textarea').fill('Мой черновик')
+          await p.locator('aside [title="Настройки"]').click()
+          await p.getByText('О приложении', { exact: true }).first().click()
+          await p.getByText('Автономное демо', { exact: true }).waitFor()
+          await p.keyboard.press('Escape')
+        }
+        await p.reload()
+        await developer.locator('textarea').waitFor()
+        assert.equal(
+          await developer.locator('textarea').inputValue(),
+          'Мой черновик',
+        )
+        assert.equal(
+          await p.getByText('Проверяю демо без сети', { exact: true }).count(),
+          0,
+        )
+        if (!mobile) {
+          await p.locator('aside [title="Настройки"]').click()
+          await p.getByRole('button', { name: 'Сбросить демо' }).click()
+          await Promise.all([
+            p.waitForEvent('load'),
+            p.getByRole('button', { name: 'Подтвердить' }).click(),
+          ])
+          await developer.locator('textarea').waitFor()
+          assert.equal(await developer.locator('textarea').inputValue(), '')
+        }
+        assert.deepEqual(errors, [])
+        assert.deepEqual(requests, [])
+        await ctx.close()
+      }
+      if (engine === chromium) {
+        const ctx = await browser.newContext({locale:'ru-RU'})
+        const p = await ctx.newPage()
+        p.setDefaultTimeout(7000)
+        const bad = []
+        ctx.on('request', (req) => {
+          const u = new URL(req.url())
+          if (
+            u.origin !== origin ||
+            !allow.has(u.pathname) ||
+            req.method() !== 'GET'
+          )
+            bad.push(u.pathname)
+        })
+        await ctx.addInitScript(() => {
+          localStorage.setItem(
+            'tchk-demo:visitor:keys',
+            '["removed","removed"]',
+          )
+          localStorage.setItem('tchk-demo:visitor:active', '"removed"')
+        })
+        await p.goto(origin + '/chat/')
+        await p.locator('.workspace').waitFor()
+        assert.equal(await p.locator('.chat:visible').count(), 2)
+        await p.waitForFunction(() => !!navigator.serviceWorker.controller)
+        await p.locator('aside [title="Настройки"]').click()
+        await p.locator('.language-picker:visible').first().click()
+        await p.locator('.language-options [data-language=en]').click()
+        await ctx.setOffline(true)
+        await p.reload()
+        await p.locator('.workspace').waitFor()
+        assert.equal(await p.title(), 'DOT')
+        await p.locator('aside [title="Settings"]').click()
+        await p.locator('.language-picker:visible').first().click()
+        await p.locator('.language-options [data-language=ru]').click()
+        assert.equal(await p.title(), 'ТЧК')
+        assert.deepEqual(bad, [])
+        await ctx.close()
+        console.log('Offline reload OK')
+      }
+    } finally {
+      await browser.close()
+    }
+  }
+} finally {
+  await server.close()
+}
