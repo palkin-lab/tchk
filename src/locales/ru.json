@@ -280,6 +280,7 @@
   "signingIn": "Входим…",
   "openChatsFailed": "Не удалось открыть чаты",
   "signOutMatrix": "Выйти из Matrix",
+  "signOutDevice": "Выйти",
   "noChats": "Пока нет чатов",
   "joinRoom": "Вступите в комнату через другой клиент Matrix. Она появится здесь автоматически.",
   "matrixLogin": "Вход в Matrix",

@@ -198,7 +198,12 @@ try {
       await check(first, 180)
       assert.equal(requests.length, 12)
       await first.getByTitle('Настройки').first().click()
-      await first.getByRole('button', { name: 'Выйти из Matrix' }).click()
+      const signOut = first.getByRole('button', { name: 'Выйти', exact: true })
+      await signOut.waitFor()
+      const nav = first.locator('[data-settings-window] [role=tablist]').locator('..')
+      assert(await nav.evaluate((el) => el.scrollWidth <= el.clientWidth))
+      await signOut.click()
+      await first.getByText(/на устройстве будут удалены/).waitFor()
       await first.getByRole('button', { name: 'Подтвердить' }).click()
       await first.getByRole('button', { name: 'Продолжить' }).waitFor()
       const scopes = await first.evaluate(

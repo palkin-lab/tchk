@@ -528,7 +528,7 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
         onClick={() => void leave().catch(err)}
       >
         <LogOut />
-        {c.demo ? tr('resetDemo') : tr('signOutMatrix')}
+        {c.demo ? tr('resetDemo') : tr('signOutDevice')}
       </Button>
     </div>
   )

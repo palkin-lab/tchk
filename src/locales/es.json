@@ -280,6 +280,7 @@
   "signingIn": "Iniciando sesión…",
   "openChatsFailed": "No se pudieron abrir los chats",
   "signOutMatrix": "Cerrar sesión en Matrix",
+  "signOutDevice": "Cerrar sesión",
   "noChats": "Aún no hay chats",
   "joinRoom": "Únete a una sala desde otro cliente de Matrix. Aparecerá aquí automáticamente.",
   "matrixLogin": "Iniciar sesión en Matrix",

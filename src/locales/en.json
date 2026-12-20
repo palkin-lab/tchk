@@ -280,6 +280,7 @@
   "signingIn": "Signing in…",
   "openChatsFailed": "Couldn’t open chats",
   "signOutMatrix": "Sign out of Matrix",
+  "signOutDevice": "Sign out",
   "noChats": "No chats yet",
   "joinRoom": "Join a room in another Matrix client. It will appear here automatically.",
   "matrixLogin": "Sign in to Matrix",
