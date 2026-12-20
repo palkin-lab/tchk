@@ -6,6 +6,7 @@ import { useEffect, useState, useRef } from 'react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import {
   Film,
+  Play,
   X,
   ZoomIn,
   ZoomOut,
@@ -23,6 +24,7 @@ export const batchLimit = 10
 type Group = { id: string; index: number; size: number }
 export type Attachment = {
   file: File
+  voiceParts?: import('./voice-parts').VoicePart[]
   type: string
   txn: ReturnType<typeof crypto.randomUUID>
   url?: string
@@ -124,6 +126,7 @@ export async function sendFiles(
 function Preview({ item }: { item: Attachment }) {
   const [src, set] = useState('')
   const [watch, open] = useState(false)
+  const [frame, setFrame] = useState(false)
   useEffect(() => {
     if (item.type === 'm.file') return
     const url = URL.createObjectURL(item.file)
@@ -142,7 +145,16 @@ function Preview({ item }: { item: Attachment }) {
           title={tr('viewVideo') + item.file.name}
           onClick={() => open(true)}
         >
-          <Film />
+          <video
+            src={src + '#t=0.1'}
+            muted
+            playsInline
+            preload="metadata"
+            aria-hidden="true"
+            onLoadedData={() => setFrame(true)}
+            onError={() => setFrame(false)}
+          />
+          {frame ? <Play fill="currentColor" /> : <Film />}
         </Button>
         <Dialog open={watch} onOpenChange={open}>
           {watch && (

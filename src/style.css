@@ -847,7 +847,8 @@ audio {
   line-height: 21px;
 }
 .composer {
-  gap: 9px;
+  --clip-gap: 9px;
+  gap: var(--clip-gap);
   align-items: flex-end;
 }
 .composer textarea {
@@ -915,11 +916,11 @@ audio {
   border-radius: 8px;
   object-fit: cover;
 }
-.voice-preview .row.attachment { margin: 0; }
-.chat .composer .voice-preview { min-width: 0 }
+.voice-draft .row.attachment { margin: 0; }
+.chat .composer .voice-draft { min-width: 0 }
 @container (max-width: 360px) {
-  .chat .composer .voice-preview .row { gap: 3px; }
-  .voice-preview .voice-seek { margin-inline: 2px; }
+  .chat .composer .voice-draft .row { gap: 3px; }
+  .voice-draft .voice-seek { margin-inline: 2px; }
 }
 .voice-duration {
   font-variant-numeric: tabular-nums;
@@ -1097,82 +1098,22 @@ audio {
   background: var(--destructive);
   border-radius: 50%;
 }
-.recorder[data-mode='paused'] .voice-time::before {
-  background: linear-gradient(
-    to right,
-    currentColor 34%,
-    transparent 34% 66%,
-    currentColor 66%
-  );
-  border-radius: 1px;
+.recorder .live-controls .voice-time { margin-inline-start:10px }
+.recorder .live-controls button:nth-last-child(2) { background:var(--fill); color:var(--ink) }
+.recorder .live-controls .voice-send:disabled { color:var(--ink); background:var(--fill) }
+.recorder .row .voice-resume {
+  color:var(--destructive);
+  background:color-mix(in srgb, var(--destructive) 10%, transparent);
 }
-.recorder[data-mode='paused'] .wave {
-  opacity: 0.48;
+@container (max-width: 360px) {
+  .chat .recorder[data-mode] .row { gap:3px }
+  .chat .voice-draft .voice-duration { font-size:13px; margin-inline:1px }
+  .chat .recorder .row .voice-send { margin-left:1px }
 }
-.recorder[data-mode='live'] .row button:nth-last-child(2) {
-  background: var(--fill);
+@container (max-width: 320px) {
+  .chat .composer .voice-draft .row, .chat .recorder[data-mode] .row { gap:1px }
+  .chat .voice-draft .voice-seek { margin-inline:0 }
 }
-.recorder[data-mode='paused'] .row button:nth-last-child(2) {
-  color: var(--destructive);
-  background: color-mix(in srgb, var(--destructive) 10%, transparent);
-}
-/* Keep the waveform's pixel buffer and both right-hand controls fixed.
-   Reveal the delete button only when the recording is paused. */
-.recorder .row:has(.record-delete) { position:relative; padding-inline-start:12px }
-.recorder .row .record-delete {
-  position:absolute;
-  inset-inline-start:0;
-  top:50%;
-  transform:translateY(-50%);
-}
-.recorder .record-delete:disabled { visibility:hidden; pointer-events:none; opacity:0 }
-.recorder .record-delete:disabled svg { transform:translateX(-8px) scale(.68) }
-.recorder[data-mode=paused] .voice-time { transform:translateX(40px) }
-.recorder .wave { clip-path:inset(0) }
-.recorder[data-mode=paused] .wave { clip-path:inset(0 0 0 40px) }
-.recorder[data-mode=paused]:dir(rtl) .voice-time { transform:translateX(-40px) }
-.recorder[data-mode=paused]:dir(rtl) .wave { clip-path:inset(0 40px 0 0) }
-@media (prefers-reduced-motion:no-preference) {
-  .recorder .row .record-delete { transition:opacity 160ms ease-out }
-  .recorder .row .record-delete:disabled { transition:opacity 160ms ease-out, visibility 0s 220ms }
-  .recorder .record-delete svg { transition:transform 220ms ease-out }
-  .recorder .voice-time { transition:transform 220ms cubic-bezier(.25,.75,.25,1) }
-  .recorder .wave { transition:clip-path 220ms cubic-bezier(.25,.75,.25,1), opacity 200ms }
-}
-/* The old controls fade in place. Only the glass changes its bounds,
-   so glyphs, thumbnails and the waveform never stretch horizontally. */
-.chat footer[data-voice-return] { position:relative }
-.chat footer[data-voice-return] > .recorder {
-  position:absolute; inset:auto 0 0; z-index:1; pointer-events:none;
-  background:none; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;
-}
-.chat footer[data-voice-return] .composer { position:relative }
-.chat footer[data-voice-return] .composer > .compose-field,
-.chat footer[data-voice-return] .composer > .compose-field > textarea {
-  background:none; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;
-}
-.chat footer[data-voice-return] .composer > .compose-field { isolation:isolate }
-.chat footer[data-voice-return] .composer > .compose-field::before {
-  content:''; position:absolute; inset:0; z-index:-1; pointer-events:none;
-  border-radius:inherit; background:var(--glass-bg,var(--card)); box-shadow:var(--glass-shadow);
-  -webkit-backdrop-filter:var(--glass-filter,none); backdrop-filter:var(--glass-filter,none);
-  animation: voice-surface 260ms cubic-bezier(.24,.76,.25,1) both;
-}
-.chat footer[data-voice-return] .composer > .compose-field[data-reply=false] { border-radius:calc(var(--control) / 2) }
-.chat footer[data-voice-return] > .recorder .row { animation: voice-hide 135ms ease-out both }
-.chat footer[data-voice-return] > .recorder .wave { animation: voice-flatten 135ms ease-out both }
-.chat footer[data-voice-return] > .recorder .row button:not(.record-delete),
-.chat footer[data-voice-return] > .recorder .record-delete svg { animation: voice-shrink 135ms ease-out both }
-.chat footer[data-voice-return] .composer .primary { animation: voice-show 160ms ease-out 100ms both }
-.chat footer[data-voice-return] .composer textarea { animation: voice-hide 145ms ease-in 115ms reverse both }
-.chat footer[data-voice-return] .composer :is(.file-tray, .quote) {
-  animation: voice-restore-context 260ms cubic-bezier(.24,.76,.25,1) both;
-}
-@keyframes voice-restore-context {
-  from { transform:translate(var(--return-left), var(--return-top)) }
-  to { transform:none }
-}
-@keyframes voice-surface { from { left:var(--return-left); top:var(--return-top) } to { left:0; top:0 } }
 @keyframes voice-hide { from { opacity:1 } to { opacity:0 } }
 @keyframes voice-flatten { to { transform:scaleY(.16) } }
 @keyframes voice-shrink { to { transform:scale(.72) } }
@@ -1198,7 +1139,7 @@ audio {
 }
 @media (prefers-reduced-motion: no-preference) {
   .mic-wait-icon::before { animation: mic-wait 860ms linear infinite }
-  .recorder[data-mode='live'] .voice-time::before { animation: mic-ready 650ms ease-out }
+  .recorder:is([data-mode='live'],[data-resume='live']) .voice-time::before { animation: mic-ready 650ms ease-out }
 }
 @keyframes mic-wait { to { transform: rotate(360deg) } }
 @keyframes mic-ready {
@@ -1363,7 +1304,7 @@ audio {
     gap: 10px;
   }
   .composer {
-    gap: 7px;
+    --clip-gap: 7px;
   }
   .search button {
     padding: 4px;
@@ -2091,7 +2032,7 @@ audio {
     width: calc(100% - 2 * var(--edge) / var(--scale, 1));
   }
   .narrow .composer {
-    gap: var(--edge);
+    --clip-gap: var(--edge);
   }
   .narrow .island-head {
     padding: var(--edge);
@@ -3038,49 +2979,93 @@ body:has([data-settings-window]) #root *::after {
 /* Keep the same 48px baseline across the editor, mic, pause and playback.
    Context above the controls uses the same insets as the text field. */
 .chat footer > .recorder.compose-field,
-.chat .composer .voice-preview {
+.chat .composer .voice-draft {
   padding:0;
   border-radius:calc(var(--control) / 2);
 }
 .chat .recorder.compose-field > .row {
   box-sizing:border-box;
-  padding-block:2px;
-  padding-inline-end:2px;
+  padding:2px;
   min-height:var(--control);
 }
-.chat .recorder.compose-field > .row:not(:has(.record-delete)) { padding-inline-start:2px }
+
+/* Resume in the existing glass field. Keep the right edge and both action
+   centers fixed even when a fast permission grant skips the waiting text. */
+.voice-draft .resume-request,
+.voice-draft .live-controls {
+  position:absolute; inset:auto 0 0; height:var(--control);
+}
+.voice-draft .resume-request {
+  display:flex; align-items:center; padding:2px; opacity:0; visibility:hidden; pointer-events:none;
+}
+.voice-draft .resume-request button {
+  color:var(--ink); width:44px; height:44px; border-radius:50%; padding:0;
+}
+.voice-draft .resume-request span {
+  flex:1; margin-right:clamp(55px,20%,110px); text-align:center; opacity:0;
+}
+.voice-draft[data-resume=ask] .resume-request { opacity:1; visibility:visible }
+.voice-draft[data-resume=ask] .resume-request button { pointer-events:auto }
+.voice-draft[data-resume=ask] .resume-request span { opacity:1 }
+.voice-draft[data-resume] > .row.attachment > :not(.voice-resume,.voice-send) { opacity:0 }
+.voice-draft[data-resume] > .row.attachment .voice-send { opacity:.5; background:var(--fill); color:var(--ink) }
+.voice-draft .voice-resume { position:relative }
+.voice-draft[data-resume] .voice-resume::before {
+  content:''; position:absolute; inset:0; border-radius:50%; border:2px solid var(--border);
+  border-top-color:currentColor;
+}
+.chat .composer[data-recording] > .clip-island { opacity:0; pointer-events:none }
+.chat .composer[data-recording] > .voice-draft { margin-left:calc(-1 * (var(--control) + var(--clip-gap))) }
+.voice-draft[data-resume=live] > .row.attachment { opacity:0; visibility:hidden }
+@media (prefers-reduced-motion:no-preference) {
+  .chat .voice-draft { transition:margin-left 240ms cubic-bezier(.24,.76,.25,1) }
+  .chat .composer[data-recording] > .clip-island { transition:opacity 90ms ease-out }
+  .voice-draft .resume-request, .voice-draft .resume-request span,
+  .voice-draft > .row.attachment, .voice-draft > .row.attachment > :not(.voice-resume,.voice-send) {
+    transition:opacity 150ms ease, visibility 150ms;
+  }
+  .voice-draft[data-resume=ask] > .row.attachment > :not(button:first-of-type,.voice-resume,.voice-send),
+  .voice-draft[data-resume=ask] .resume-request span { transition-delay:260ms }
+  .voice-draft[data-resume] .voice-resume::before { animation:mic-wait 860ms linear infinite }
+  .recorder > .live-controls { animation:voice-live-in 180ms ease-out }
+  /* Clear the cancel icon before the timer reaches the same space. */
+  .voice-draft[data-resume=live] .resume-request { transition-duration:65ms }
+  .voice-draft .live-controls .voice-time { animation:voice-live-in 115ms ease-out 65ms backwards }
+  .voice-draft[data-resume=live] > .row.attachment { transition:opacity 180ms ease-out, visibility 180ms }
+}
+@keyframes voice-live-in { from {opacity:0} to {opacity:1} }
 @media (prefers-reduced-motion:no-preference) {
   .chat footer > .recorder[data-mode]:not([inert]) {
     animation:voice-open 260ms cubic-bezier(.24,.76,.25,1);
   }
-  .recorder .mic-request, .recorder:not([inert]) .row:has(.record-delete),
-  .voice-preview .row.attachment {
+  .recorder > .row.mic-request,
+  .voice-draft .row.attachment {
     animation:voice-controls-in 170ms ease-out;
   }
-  .voice-preview .voice-bars { animation:voice-bars-in 220ms ease-out }
-  .voice-preview[inert] .voice-bars { animation:voice-flatten 175ms ease-in-out both }
-  .voice-preview[inert] .row button { animation:voice-shrink 175ms ease-in-out both }
-  .voice-preview[inert] .voice-send svg { animation:voice-hide 95ms ease-out both }
-  .voice-preview[inert] + .compose-field > textarea:placeholder-shown {
+  .voice-draft .voice-bars { animation:voice-bars-in 220ms ease-out }
+  .voice-draft[inert] .voice-bars { animation:voice-flatten 175ms ease-in-out both }
+  .voice-draft[inert] .row button { animation:voice-shrink 175ms ease-in-out both }
+  .voice-draft[inert] .voice-send svg { animation:voice-hide 95ms ease-out both }
+  .voice-draft[inert] + .compose-field > textarea:placeholder-shown {
     animation:voice-hint 125ms ease-out 135ms both;
   }
-  .voice-preview[inert] + .compose-field > textarea::placeholder { color:currentColor }
-  .chat .composer:has(.voice-preview) > .clip-island { animation:voice-show 160ms ease-out 80ms backwards }
-  .chat .voice-preview { animation:voice-preview-in 260ms cubic-bezier(.24,.76,.25,1) }
+  .voice-draft[inert] + .compose-field > textarea::placeholder { color:currentColor }
+  .chat .composer:has(.voice-draft) > .clip-island { animation:voice-show 160ms ease-out 80ms backwards }
+  .chat .voice-draft { animation:voice-preview-in 260ms cubic-bezier(.24,.76,.25,1) }
 }
 /* Stack both rows in the existing field column. The editor alone paints the glass. */
-.chat .composer:has(> .voice-preview[inert]) {
+.chat .composer:has(> .voice-draft[inert]) {
   display:grid;
   grid-template-columns:var(--control) minmax(0,1fr);
 }
-.chat .composer:has(> .voice-preview[inert]) > .compose-field {
+.chat .composer:has(> .voice-draft[inert]) > .compose-field {
   grid-area:1 / 2;
   min-width:0;
 }
-.chat .composer > .voice-preview[inert] {
+.chat .composer > .voice-draft[inert] {
   z-index:1; pointer-events:none; animation:none;
 }
-.chat .voice-preview[inert] .row.attachment { animation:none }
+.chat .voice-draft[inert] .row.attachment { animation:none }
 @keyframes voice-hint {
   from { color:transparent }
   to { color:color-mix(in srgb, var(--ink) 58%, transparent) }
@@ -3350,3 +3335,61 @@ body:has([data-settings-window]) #root *::after {
 @media (prefers-reduced-motion: no-preference) {
   .cache-segment { transition: width 360ms cubic-bezier(.22,.72,.2,1); }
 }
+
+/* Documents share their type mark with the draft tray. Keep the entire
+   thumbnail stationary and fade one layer, including on quick reversals. */
+.chat button.download {
+  display:flex; width:100%; min-width:0; height:auto; gap:10px;
+  justify-content:flex-start; padding:5px 1px; background:transparent;
+  translate:none; transition:none; text-align:start;
+}
+.bubble:has(> .download) { width:350px }
+.album-file:has(> .download) { min-width:0 }
+.album-file:has(> .download) + .album-file:has(> .download) {
+  border-top:1px solid color-mix(in srgb,currentColor 10%,transparent);
+}
+.document-info { min-width:0; flex:1; line-height:1.4 }
+.document-name { display:flex; white-space:nowrap; direction:ltr }
+.document-name bdi { min-width:0; overflow:hidden; text-overflow:ellipsis }
+.document-name span { flex:none }
+.document-info small { font-weight:430; font-size:12px; opacity:.75 }
+.document-icon {
+  flex:none; position:relative; width:45px; height:48px; border-radius:11px;
+}
+.document-icon .file-symbol, .document-action {
+  position:absolute; inset:0; border-radius:inherit;
+  display:flex; flex-direction:column; gap:2px; align-items:center;
+  justify-content:center; pointer-events:none;
+}
+.document-icon .file-symbol { background:color-mix(in srgb,currentColor 14%,var(--card)) }
+.dark .file-symbol { color:color-mix(in srgb,var(--doc-color) 65%,white) }
+.file-symbol { color:var(--doc-color) }
+.chat .document-icon svg { width:21px; height:21px }
+.document-icon .file-symbol b { font-size:10px }
+.document-action {
+  opacity:0; background:color-mix(in srgb,currentColor 14%,var(--card));
+}
+.download[data-state] .document-action, .download:focus-visible .document-action { opacity:1 }
+.download[data-state=failed] .document-action { color:var(--destructive) }
+.download[data-state=done] .document-action { color:#19835e }
+@media(hover:hover) and (pointer:fine) {
+  .document-icon:hover .document-action { opacity:1 }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .document-action { transition:opacity 230ms cubic-bezier(.37,0,.28,1) }
+  .download[data-state=loading] .document-action svg {animation:mic-wait .9s linear infinite}
+}
+@media(hover:none), (pointer:coarse) {
+  .download:not([data-state]) .document-action {
+    inset:-3px -3px auto auto; width:18px; height:18px; opacity:1;
+    border-radius:50%; color:var(--card); background:var(--ink);
+    box-shadow:0 0 0 1.5px var(--card);
+  }
+  .download:not([data-state]) .document-action svg {width:12px;height:12px}
+}
+.chat .compose-field .file-tray .attachment .draft-video {
+  position:relative;width:100%;height:100%;overflow:hidden;border-radius:inherit;
+  background:var(--fill);padding:0;
+}
+.draft-video video {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.draft-video svg {position:relative;color:white;background:#141420a6;border-radius:50%;padding:4px;box-sizing:content-box}

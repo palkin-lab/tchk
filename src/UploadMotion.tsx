@@ -1,6 +1,8 @@
 import { tr } from './i18n.ts'
 import {
   FileText,
+  FileCode2,
+  File as GenericFile,
   FileSpreadsheet,
   FileArchive,
   AudioLines,
@@ -10,19 +12,32 @@ import {
 import type { FileProgress } from './draft-uploads'
 import { useMorph } from './MicroMotion'
 
-export function FileIcon({ file }: { file: File }) {
-  const ext = file.name.split('.').pop()?.slice(0, 5).toUpperCase() || 'FILE'
-  const [Icon, color] = file.type.startsWith('audio/')
-    ? ([AudioLines, '#9658c5'] as const)
-    : /^(ZIP|7Z|RAR|TAR|GZ)$/.test(ext)
-      ? ([FileArchive, '#be740c'] as const)
-      : /^(XLSX?|CSV|ODS)$/.test(ext)
-        ? ([FileSpreadsheet, '#19835e'] as const)
-        : ([FileText, ext === 'PDF' ? '#d84240' : '#4274b8'] as const)
+export function splitName(name: string) {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 && /^[a-z0-9]{1,12}$/i.test(name.slice(dot + 1))
+    ? [name.slice(0, dot), name.slice(dot)]
+    : [name, '']
+}
+
+export function FileIcon({ file, children }: { file: Pick<File, 'name' | 'type'>; children?: React.ReactNode }) {
+  const ext = splitName(file.name)[1].slice(1, 6).toUpperCase()
+  const [Icon, color] =
+    file.type.startsWith('audio/') || /^(M4A|MP3|WAV|OGG|FLAC)$/.test(ext)
+      ? [AudioLines, '#9658c5']
+      : /^(ZIP|7Z|RAR|TAR|GZ)$/.test(ext)
+        ? [FileArchive, '#ae680c']
+        : /^(XLSX?|CSV|ODS)$/.test(ext)
+          ? [FileSpreadsheet, '#19835e']
+          : /^(HTML?|CSS|JS|TS|JSON|XML)$/.test(ext)
+            ? [FileCode2, '#4358c9']
+            : /^(PDF|DOCX?|TXT|MD|ODT|RTF|PPTX?)$/.test(ext)
+              ? [FileText, ext === 'PDF' ? '#d84240' : '#3768ad']
+              : [GenericFile, '#646c80']
   return (
-    <div className="file-symbol" style={{ color }}>
+    <div className="file-symbol" style={{ '--doc-color': color } as React.CSSProperties} aria-hidden="true">
       <Icon />
-      <b>{ext}</b>
+      {ext && <b>{ext}</b>}
+      {children}
     </div>
   )
 }

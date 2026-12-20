@@ -2,7 +2,7 @@ import { tr } from './i18n.ts'
 import { useEffect, useRef, useState } from 'react'
 import { Slider } from '@base-ui/react/slider'
 import { PlaybackIcon } from './MicroMotion'
-import { Trash2, ArrowUp } from 'lucide-react'
+import { Trash2, ArrowUp, Mic, RefreshCw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { Attachment } from './attachments'
 
@@ -18,7 +18,11 @@ export function VoiceDraft({
   item,
   send,
   remove,
+  resume,
+  cancelRequest,
+  liveControls,
   busy,
+  retry,
   removing,
 }: {
   children: React.ReactNode
@@ -26,9 +30,15 @@ export function VoiceDraft({
   item: Attachment
   send: () => void
   remove: () => void
+  resume: () => void
+  cancelRequest?: () => void
+  liveControls: React.ReactNode
   busy: boolean
+  retry: boolean
   removing: boolean
 }) {
+  const active = !!liveControls
+  const waiting = !!cancelRequest
   const audio = useRef<HTMLAudioElement>(null)
   const [failed, fail] = useState(false)
   useEffect(() => {
@@ -42,15 +52,20 @@ export function VoiceDraft({
   }, [item.file])
   return (
     <div
-      className="recorder voice-preview compose-field"
+      className={'recorder voice-draft compose-field' + (active || waiting ? '' : ' voice-preview')}
+      data-resume={active ? 'live' : waiting ? 'ask' : undefined}
       inert={removing}
       data-reply={removing ? undefined : true}
       ref={removing ? undefined : fieldRef}
       role="group"
-      aria-label={tr('previewVoice')}
+      aria-label={active ? tr('recording') : waiting ? tr('accessingMic') : tr('previewVoice')}
     >
       {children}
-      <div className="row attachment" data-draft-id={removing ? undefined : item.txn}>
+      <div
+        className="row attachment"
+        inert={active || waiting}
+        data-draft-id={removing || active || waiting ? undefined : item.txn}
+      >
         <Button
           variant="ghost"
           disabled={busy}
@@ -65,19 +80,45 @@ export function VoiceDraft({
         </Button>
         <Playback audio={audio} info={item.info} fail={fail} />
         <Button
-          className="voice-send"
-          title={tr('send')}
-          aria-label={tr('send')}
-          aria-busy={busy || undefined}
+          className="voice-resume"
+          variant="ghost"
+          title={tr('resumeRecording')}
+          aria-label={tr('resumeRecording')}
           disabled={busy}
+          onClick={() => {
+            audio.current?.pause()
+            resume()
+          }}
+        >
+          <Mic />
+        </Button>
+        <Button
+          className="voice-send"
+          title={retry ? tr('retry') : tr('send')}
+          aria-label={retry ? tr('retry') : tr('send')}
+          aria-busy={busy || undefined}
+          disabled={busy || waiting || active}
           onClick={() => {
             audio.current?.pause()
             send()
           }}
         >
-          <ArrowUp />
+          {retry ? <RefreshCw /> : <ArrowUp />}
         </Button>
       </div>
+      {/* Keep the player in place while the device reconnects. The browser
+          may grant access immediately, after a prompt, or not at all. */}
+      <div
+        className={waiting ? 'mic-request resume-request' : 'resume-request'}
+        inert={!waiting}
+        aria-hidden={!waiting}
+      >
+        <Button variant="ghost" aria-label={tr('cancelRecording')} onClick={cancelRequest}>
+          <X />
+        </Button>
+        <span role="status">{tr('accessingMic')}</span>
+      </div>
+      {liveControls}
       {failed && !removing && (
         <div role="alert" className="error">
           {tr('audioFailed')}

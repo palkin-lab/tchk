@@ -28,8 +28,22 @@ const room = '!drawings:example.invalid'
 const user = '@reader:example.invalid'
 
 async function fakeMic(p) {
-  await p.addInitScript(() => {
-    // Deterministic audio fixture on engines without a recording codec.
+  // Half a second of decodable mono PCM for each pause, even without a codec.
+  const wav = Buffer.alloc(44 + 8000)
+  wav.write('RIFF')
+  wav.writeUInt32LE(wav.length - 8, 4)
+  wav.write('WAVEfmt ', 8)
+  wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20)
+  wav.writeUInt16LE(1, 22)
+  wav.writeUInt32LE(8000, 24)
+  wav.writeUInt32LE(16000, 28)
+  wav.writeUInt16LE(2, 32)
+  wav.writeUInt16LE(16, 34)
+  wav.write('data', 36)
+  wav.writeUInt32LE(wav.length - 44, 40)
+  await p.addInitScript((sample) => {
+    const data = Uint8Array.from(atob(sample), c => c.charCodeAt(0))
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: {
@@ -43,7 +57,7 @@ async function fakeMic(p) {
     })
     window.MediaRecorder = class {
       state = 'inactive'
-      mimeType = 'audio/mp4'
+      mimeType = 'audio/wav'
       start() {
         this.state = 'recording'
         queueMicrotask(() => this.onstart?.())
@@ -52,13 +66,13 @@ async function fakeMic(p) {
         this.state = 'inactive'
         queueMicrotask(() => {
           this.ondataavailable?.({
-            data: new Blob(['test'], { type: this.mimeType }),
+            data: new Blob([data], { type: this.mimeType }),
           })
           this.onstop?.()
         })
       }
     }
-  })
+  }, wav.toString('base64'))
 }
 
 // Intercept Matrix on the local preview origin. Fail closed on other hosts.
@@ -182,12 +196,21 @@ async function run(browser, width, origin) {
     const tray = root.locator('.file-tray')
     const done = root.locator('.upload-badge[data-state=done]')
     const loading = root.locator('.upload-badge[data-state=loading]')
-    async function recordVoice() {
-      await press(root.getByTitle('Записать голосовое', { exact: true }))
+    async function recordVoice(resume = false) {
+      const title = resume ? 'Продолжить запись' : 'Записать голосовое'
+      await press(root.getByTitle(title, { exact: true }))
       await root.locator('canvas.wave').waitFor()
       await p.waitForTimeout(450)
-      await press(root.getByTitle('Завершить и прослушать'))
-      await root.locator('.voice-preview').waitFor()
+      await press(root.getByTitle('Пауза', { exact: true }))
+      const preview = root.locator('.voice-preview')
+      await preview.waitFor()
+      const actions = preview.locator('.row.attachment button')
+      assert.deepEqual(await actions.evaluateAll(btns => btns.map(b => b.title)),
+        ['Убрать голосовое', 'Прослушать', 'Продолжить запись', 'Отправить'])
+      const colors = await preview.locator('.voice-bars i:visible').evaluateAll(
+        bars => bars.map(bar => getComputedStyle(bar).backgroundColor),
+      )
+      assert.equal(new Set(colors).size, 1)
       await p.evaluate(() => window.closeTestAudio())
     }
     await box.waitFor()
@@ -218,6 +241,7 @@ async function run(browser, width, origin) {
         else await done.nth(files.length - 1).waitFor()
       }
       if (voice) await recordVoice()
+      if (kind === 'voice+files') await recordVoice(true)
       if (kind === 'caption') await box.fill('Эскизы для проверки')
       const button = voice ? root.locator('.voice-send') : send
       const arrow = button.locator(voice ? '.lucide-arrow-up' : '.compose-icon')
@@ -278,6 +302,10 @@ async function run(browser, width, origin) {
       const sent = state.sent.slice(start)
       assert.equal(sent.length, count)
       if (voice) assert(sent[0]['org.matrix.msc3245.voice'])
+      if (kind === 'voice+files') {
+        assert.equal(sent[0].info.mimetype, 'audio/wav')
+        assert(Math.abs(sent[0].info.duration - 1000) < 2)
+      }
       if (kind === 'caption') {
         assert.equal(sent[0].body, 'Эскизы для проверки')
         assert.equal(await pending.count(), 0)
@@ -365,8 +393,10 @@ async function run(browser, width, origin) {
     await picker.setInputFiles([photos[0]])
     await done.waitFor()
     await recordVoice()
+    await recordVoice(true)
     await root.locator('.voice-preview .quote').waitFor()
     await press(root.getByTitle('Убрать голосовое', { exact: true }))
+    assert.equal(await p.getByRole('dialog').count(), 0)
     await box.waitFor()
     await root.locator('.voice-preview').waitFor({ state: 'detached' })
     assert(await root.locator('footer .quote').isVisible())

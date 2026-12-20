@@ -65,7 +65,7 @@ export function capturePhotos(field: HTMLElement, files: Attachment[]) {
     }),
     controls: Array.from(
       field.querySelectorAll<HTMLElement>(
-        '.quote-dismiss,.primary,.draft-remove,.voice-send,.voice-preview .row > button:first-of-type',
+        '.quote-dismiss,.primary,.draft-remove,.voice-resume,.voice-send,.voice-preview .row > button:first-of-type',
       ),
       (e) => {
         const css = getComputedStyle(e)

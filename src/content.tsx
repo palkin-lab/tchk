@@ -12,6 +12,7 @@ import { DraftUploads, type UploadState } from './draft-uploads'
 import { editorHeight } from './editor-height'
 import { ComposeIcon } from './MicroMotion'
 import { RecordingWave, sampleMs, type Signal } from './RecordingWave'
+import { voiceAttachment, type VoicePart } from './voice-parts'
 import { VoiceDraft, VoiceMessage } from './VoiceDraft'
 import type { FileReceiver } from './file-drop'
 import { Tray, ImagePreview, sendFiles, type Attachment } from './attachments'
@@ -38,7 +39,7 @@ import hl from 'highlight.js/lib/common'
 import {
   Play,
   Pause,
-  Trash2,
+  ArrowUp,
   Paperclip,
   Mic,
   Image as Picture,
@@ -547,23 +548,50 @@ export function Composer({
   // Closing the field cannot dismiss an OS permission prompt. Dispose of
   // any late stream without touching a newer recording, even in the same room.
   const releaseMic = useRef<(() => void) | null>(null)
-  useEffect(() => () => releaseMic.current?.(), [])
+  const generation = useRef(0)
+  const stopTime = useRef<number | undefined>(undefined)
+  useEffect(() => () => {
+    generation.current++
+    releaseMic.current?.()
+  }, [])
   function cancelMicRequest() {
+    generation.current++
     releaseMic.current?.()
     record('')
   }
+  async function previewParts(parts: VoicePart[], id: number) {
+    try {
+      const voice = await voiceAttachment(parts)
+      if (generation.current !== id) return
+      attach(old => [
+        voice,
+        ...old.filter(f => f.type !== 'm.audio').map(f => ({ ...f, group: undefined })),
+      ])
+    } catch {
+      if (generation.current === id) fail(tr('joinVoiceFailed'))
+    } finally {
+      if (generation.current === id) record('')
+    }
+  }
   async function begin() {
-    if (guard.current || mode || hasVoice || text.trim()) return
+    if (guard.current || mode || text.trim() || releaseMic.current) return
     if (occupied) return toast.error(tr('micInUse'))
+    const previous = a?.voiceParts ?? []
+    const offset = previous.reduce((sum, part) => sum + part.duration, 0)
+    const id = ++generation.current
+    stopTime.current = undefined
     occupied = r.key
     record('ask')
     fail('')
-    tick(0)
+    tick(offset)
     let stream: MediaStream | undefined, ctx: AudioContext | undefined
     let timer: ReturnType<typeof setInterval> | undefined
+    let cleanup: (() => void) | undefined
     const release = () => {
       if (releaseMic.current !== release) return
       releaseMic.current = null
+      document.removeEventListener('visibilitychange', visibility)
+      cleanup?.()
       clearInterval(timer)
       const recorder = rec.current
       rec.current = null
@@ -575,7 +603,20 @@ export function Composer({
       void ctx?.close()
       occupied = ''
     }
+    let interrupted = false
+    const interrupt = () => {
+      if (releaseMic.current !== release) return
+      if (!rec.current) {
+        cancelMicRequest()
+        fail(tr('interrupted'))
+      } else if (rec.current.state !== 'inactive') {
+        interrupted = true
+        stop()
+      }
+    }
+    const visibility = () => { if (document.hidden) interrupt() }
     releaseMic.current = release
+    document.addEventListener('visibilitychange', visibility)
     try {
       if (!window.MediaRecorder || !navigator.mediaDevices) throw Error()
       ctx = new AudioContext()
@@ -595,15 +636,15 @@ export function Composer({
       ctx.createMediaStreamSource(stream).connect(analyser)
       const buffer = new Uint8Array(analyser.fftSize)
       let elapsed = 0,
-        last = performance.now(),
-        cancel = false
+        last = performance.now()
       const bars: number[] = []
-      signal.current = { bars, sampledAt: 0 }
+      const history = previous.flatMap(p => p.bars)
+      signal.current = { bars: history, sampledAt: 0 }
       const update = () => {
-        const now = performance.now()
+        const now = stopTime.current ?? performance.now()
         elapsed += now - last
         last = now
-        tick(Math.floor(elapsed / 1000) * 1000)
+        tick(Math.floor((offset + elapsed) / 1000) * 1000)
       }
       const sample = () => {
         if (m.state !== 'recording') return
@@ -616,67 +657,45 @@ export function Composer({
           ) / 44,
         )
         bars.push(Math.round(volume * 1024))
+        history.push(bars[bars.length - 1])
         signal.current.sampledAt = last
       }
       m.onstart = () => {
-        if (releaseMic.current !== release) return
+        if (releaseMic.current !== release || m.state !== 'recording') return
         last = performance.now()
         sample()
         timer = setInterval(sample, sampleMs)
         record('live')
       }
-      m.onpause = update
-      m.onresume = () => {
-        last = performance.now()
-      }
-      m.ondataavailable = (e) => {
+      const track = stream.getAudioTracks()[0]
+      track.onended = track.onmute = interrupt
+      cleanup = () => { track.onended = track.onmute = null }
+      m.ondataavailable = e => {
         if (e.data.size) parts.push(e.data)
       }
-      m.onerror = () => {
-        cancel = true
-        fail(tr('interrupted'))
-      }
+      m.onerror = () => { interrupted = true }
       m.onstop = () => {
         if (releaseMic.current !== release) return
+        update()
         release()
-        record('')
-        if (cancel) return
-        if (!parts.length) return fail(tr('emptyRecording'))
-        const mime = (m.mimeType || parts[0].type).split(';')[0],
-          ext = mime.includes('mp4')
-            ? 'm4a'
-            : mime.includes('ogg')
-              ? 'ogg'
-              : 'webm'
-        // Keep the recording in the first batch, even for long file lists.
-        attach((old) => [
-          {
-            txn: crypto.randomUUID(),
-            file: new File(parts, tr('voiceFilename') + ext, { type: mime }),
-            type: 'm.audio',
-            info: {
-              duration: Math.round(elapsed),
-              waveform: bars.filter(
-                (_, i) => i % Math.max(1, Math.ceil(bars.length / 100)) === 0,
-              ),
-            },
-          },
-          ...old.map((item) => ({ ...item, group: undefined })),
-        ])
+        if (!parts.length) {
+          record('')
+          fail(tr(interrupted ? 'interrupted' : 'emptyRecording'))
+          return
+        }
+        if (interrupted) fail(tr('interrupted'))
+        const type = m.mimeType || parts[0].type
+        const audio = new Blob(parts, { type })
+        void previewParts([...previous, { audio, duration: elapsed, bars }], id)
       }
       m.start()
     } catch {
       if (releaseMic.current !== release) return
       release()
       record('')
-      fail(
-        tr('micUnavailable'),
-      )
+      fail(tr('micUnavailable'))
     }
   }
-  // Release the device synchronously. Only the inert, frozen controls
-  // remain above the restored composer for the duration of the transition.
-  const recorderField = useRef<HTMLDivElement>(null)
   // Remove the file immediately. Keep only its inert controls for the crossfade.
   const [leavingVoice, setLeavingVoice] = useState<Attachment>()
   const preview = hasVoice ? a : leavingVoice
@@ -706,43 +725,10 @@ export function Composer({
       for (const control of controls) control.cancel()
     }
   }, [leavingVoice, mode, hasVoice])
-  const [returnHeight, setReturnHeight] = useState(0)
-  const returning = returnHeight > 0 && !mode
-  const paused = mode === 'paused' || returning
-  function discardRecording() {
-    if (mode !== 'paused' || !rec.current) return
-    if (!document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-      setReturnHeight(recorderField.current?.offsetHeight ?? 0)
-    releaseMic.current?.()
-    record('')
-  }
-  useLayoutEffect(() => {
-    if (!returnHeight) return
-    const field = fieldRef.current
-    if (!returning || !field) {
-      setReturnHeight(0)
-      return
-    }
-    const dx = -field.offsetLeft
-    const dy = field.offsetHeight - returnHeight
-    field.style.setProperty('--return-left', dx + 'px')
-    field.style.setProperty('--return-top', dy + 'px')
-    const clip = field.parentElement!.querySelector('.clip-island')!
-    const motion = clip.animate([{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'none' }], {
-      id: 'voice-return', duration: 150, delay: 110, fill: 'both',
-      easing: 'cubic-bezier(.24,.76,.25,1)',
-    })
-    motion.onfinish = motion.oncancel = () => setReturnHeight(0)
-    return () => {
-      motion.onfinish = motion.oncancel = null
-      motion.cancel()
-      field.style.removeProperty('--return-left')
-      field.style.removeProperty('--return-top')
-    }
-  }, [returnHeight, returning])
   function stop() {
     const m = rec.current
     if (m && m.state !== 'inactive') {
+      stopTime.current = performance.now()
       m.stop()
       record('stop')
     }
@@ -964,8 +950,29 @@ export function Composer({
       </Button>
     </div>
   ) : null
+  const liveControls = mode && mode !== 'ask' ? (
+    <div className="row live-controls">
+      <div className="voice-time" role="timer">
+        <span className="sr-only">{tr('recording')}</span>
+        {Math.floor(ms / 60000)}:{String(Math.floor(ms / 1000) % 60).padStart(2, '0')}
+      </div>
+      <RecordingWave signal={signal} paused={mode !== 'live'} />
+      <Button
+        variant="ghost"
+        disabled={mode !== 'live'}
+        title={tr('pause')}
+        aria-label={tr('pause')}
+        onClick={stop}
+      >
+        <Pause fill="currentColor" strokeWidth={0} />
+      </Button>
+      <Button className="voice-send" disabled title={tr('send')} aria-label={tr('send')}>
+        <ArrowUp />
+      </Button>
+    </div>
+  ) : null
   return (
-    <footer data-voice-return={returning || undefined}>
+    <footer>
       {!sending && following.current && (
         <div className="flex items-center gap-2 text-sm">
           <span className="grow truncate">
@@ -987,17 +994,15 @@ export function Composer({
         </div>
       )}
       {failure && <div className="error">{failure}</div>}
-      {(mode || returning) && (
+      {mode && !hasVoice && (
         <div
           className="recorder compose-field" data-reply="true"
-          ref={recorderField}
-          inert={returning}
-          data-mode={returning ? 'paused' : mode}
+          data-mode={mode}
           role="group"
           aria-label={tr('voiceFor') + r.name}
         >
-          {!returning && citation}
-          {!returning && tray}
+          {citation}
+          {tray}
           {mode === 'ask' ? (
             <div className="row mic-request">
               <Button variant="ghost" aria-label={tr('cancelRecording')} onClick={cancelMicRequest}>
@@ -1007,60 +1012,12 @@ export function Composer({
               <span className="mic-wait-icon" aria-hidden="true"><Mic /></span>
             </div>
           ) : (
-            <div className="row">
-              <Button
-                variant="ghost"
-                title={tr('cancelRecording')}
-                aria-label={tr('cancelRecording')}
-                className="record-delete"
-                disabled={!paused}
-                aria-hidden={!paused}
-                onClick={discardRecording}
-              >
-                <Trash2 />
-              </Button>
-              <div className="voice-time" role="timer">
-                <span className="sr-only">
-                  {paused ? tr('pause') : tr('recording')}
-                </span>
-                {Math.floor(ms / 60000)}:
-                {String(Math.floor(ms / 1000) % 60).padStart(2, '0')}
-              </div>
-              <RecordingWave signal={signal} paused={mode !== 'live'} />
-              <Button
-                variant="ghost"
-                disabled={!returning && !rec.current}
-                title={paused ? tr('resume') : tr('pause')}
-                aria-label={paused ? tr('resumeRecording') : tr('pause')}
-                onClick={() => {
-                  const m = rec.current!
-                  if (m.state === 'recording') {
-                    m.pause()
-                    record('paused')
-                  } else if (m.state === 'paused') {
-                    m.resume()
-                    record('live')
-                  }
-                }}
-              >
-                {paused ? <Mic /> : <Pause fill="currentColor" strokeWidth={0} />}
-              </Button>
-              <Button
-                size="icon-lg"
-                className="primary rounded-full"
-                title={tr('finishPreview')}
-                aria-label={tr('finishPreview')}
-                disabled={!returning && !rec.current}
-                onClick={() => stop()}
-              >
-                <ComposeIcon stop />
-              </Button>
-            </div>
+            liveControls
           )}
         </div>
       )}
-      {!mode && (
-        <div className="row composer">
+      {(!mode || hasVoice) && (
+        <div className="row composer" data-recording={liveControls ? true : undefined}>
           <input
             type="file"
             multiple
@@ -1074,7 +1031,7 @@ export function Composer({
             <Button
               variant="ghost"
               size="icon-lg"
-              disabled={sending}
+              disabled={sending || !!mode}
               className="clip-island"
               title={tr('attach')}
               aria-label={tr('attach')}
@@ -1089,7 +1046,7 @@ export function Composer({
                   <Button
                     variant="ghost"
                     size="icon-lg"
-                    disabled={sending}
+                    disabled={sending || !!mode}
                     className="clip-island"
                     title={tr('attach')}
                     aria-label={tr('attach')}
@@ -1125,7 +1082,11 @@ export function Composer({
               key={preview.txn}
               fieldRef={fieldRef}
               item={preview}
+              resume={begin}
               busy={sending}
+              cancelRequest={mode === 'ask' ? cancelMicRequest : undefined}
+              liveControls={liveControls}
+              retry={failure.endsWith(tr('resend'))}
               removing={!hasVoice}
               remove={() => {
                 if (!document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches)

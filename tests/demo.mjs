@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
+import { expect } from 'playwright/test'
 import { preview } from 'vite'
 import { readdirSync } from 'node:fs'
 const server = await preview({
@@ -107,15 +108,22 @@ try {
             mimeType: 'text/plain',
             buffer: Buffer.from('sample'),
           })
-          await developer.locator('.file-tray').waitFor()
+          await expect(developer.locator('.file-tray .file-symbol b')).toHaveText('TXT')
           await developer
             .getByRole('button', { name: 'Отправить', exact: true })
             .click()
-          await developer
-            .locator('.download')
-            .filter({ hasText: 'example.txt' })
-            .waitFor()
-          await p.waitForTimeout(500)
+          const file = developer.locator('.download[title="example.txt"]')
+          await expect(file.locator('.file-symbol b')).toHaveText('TXT')
+          const icon = file.locator('.document-icon')
+          const action = icon.locator('.document-action')
+          await expect(action).toHaveCSS('opacity', '0')
+          await icon.hover()
+          await expect(action).toHaveCSS('opacity', '1')
+          const download = p.waitForEvent('download')
+          await file.click()
+          const saved = await download
+          assert.equal(saved.suggestedFilename(), 'example.txt')
+          assert.equal(await saved.failure(), null)
           await developer.locator('textarea').fill('Мой черновик')
           await p.locator('aside [title="Настройки"]').click()
           await p.getByText('О приложении', { exact: true }).first().click()
@@ -139,8 +147,7 @@ try {
             p.waitForEvent('load'),
             p.getByRole('button', { name: 'Подтвердить' }).click(),
           ])
-          await developer.locator('textarea').waitFor()
-          assert.equal(await developer.locator('textarea').inputValue(), '')
+          await expect(developer.locator('textarea')).toHaveValue('', { timeout: 12000 })
         }
         assert.deepEqual(errors, [])
         assert.deepEqual(requests, [])

@@ -1,4 +1,4 @@
-import { tr, formatLocale } from './i18n.ts'
+import { tr } from './i18n.ts'
 import { useEffect, useState } from 'react'
 import { GroupedSection } from '@/components/macos/grouped-section'
 import { SettingsRow } from '@/components/macos/settings-row'
@@ -8,17 +8,7 @@ import { ask } from './panels'
 import type { Client } from './matrix'
 import { MiB, mediaStats, watchMedia, changeCache } from './media-cache'
 
-function size(bytes: number) {
-  if (!bytes) return tr('emptySize')
-  const unit = bytes >= 1024 * MiB ? 3 : bytes >= MiB ? 2 : 1
-  return (
-    Math.max(0.1, bytes / 1024 ** unit).toLocaleString(formatLocale(), {
-      maximumFractionDigits: 1,
-    }) +
-    ' ' +
-    ['', tr('kb'), tr('mb'), tr('gb')][unit]
-  )
-}
+import { fileSize as size } from './file-size'
 export function StorageSettings({ c }: { c: Client }) {
   const rows = [
     ['video', tr('video'), '#7564db'],

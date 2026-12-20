@@ -35,7 +35,9 @@ export class DraftUploads {
     private update: (state: UploadState) => void,
   ) {}
 
-  sync(files: Attachment[], retry = false) {
+  sync(files: Attachment[], retry = false, sending = false) {
+    // A pause is editable. Only upload the final voice message on Send.
+    if (!sending) files = files.filter(f => !f.voiceParts || this.jobs.has(f.txn))
     this.files = files
     const keep = new Set<string>(files.map((f) => f.txn))
     for (const [id, job] of this.jobs) {
@@ -156,7 +158,7 @@ export class DraftUploads {
 
   async ready(files: Attachment[], signal: AbortSignal) {
     signal.throwIfAborted()
-    this.sync(files, true)
+    this.sync(files, true, true)
     const stop = () => this.stop()
     signal.addEventListener('abort', stop, { once: true })
     try {
