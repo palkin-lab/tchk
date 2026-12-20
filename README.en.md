@@ -12,6 +12,20 @@
   <a href="./README.md">Русский</a>
 </p>
 
+<details>
+<summary><strong>Install DOT on your computer, iPhone or Android</strong></summary>
+
+DOT works in your browser. Install it as a progressive web app (PWA) to launch it from an icon in its own window.
+
+Open the HTTPS address of your DOT site ending in `/chat/` on the device where you want to install it.
+
+- **Computer, Chrome.** Click the install icon in the address bar or choose **⋮ → Cast, save, and share → Install page as app**.
+- **Mac, Safari** (macOS Sonoma 14 or later). Choose **File → Add to Dock → Add**.
+- **iPhone, Safari.** Tap **Share → Add to Home Screen**. Turn on **Open as Web App** if shown, then tap **Add**.
+- **Android, Chrome.** Tap **⋮ → Install and create shortcut → Install**. Some versions call the first option **Add to Home screen**.
+
+</details>
+
 ## Why I built DOT
 
 I set up my own Matrix server, gave each AI agent a room and used Element to talk to them for a long time. Little things kept getting in the way. Reading through the discussions on Element’s GitHub issue tracker, I got the impression that the team had no plans to address some of those issues.
@@ -40,6 +54,8 @@ I once sent an agent a voice note about how hard it was to record a voice note.
 On my phone, I’d tap the microphone and start talking. The red dot was on and the timer read 0:00. But DOT was still waiting for microphone access.
 
 I sent the agent a screen recording. It sent back a few versions I could try on my phone. I picked the one that shows the waveform as soon as recording starts.
+
+I test the change the next time I send that agent a voice note. If I know when to start talking and the recording catches my first words, the change helped. That’s how I keep improving DOT in the same chats I use every day.
 
 <picture>
   <source media="(prefers-color-scheme: dark) and (max-width: 620px)" srcset="./docs/assets/pocket-en-mobile-dark.png">
