@@ -2,11 +2,13 @@ import { createInstance } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import ru from './locales/ru.json' with { type: 'json' }
 import en from './locales/en.json' with { type: 'json' }
+import es from './locales/es.json' with { type: 'json' }
 
 // Keep the complete UI offline, including the first paint after an update.
 export const locales = {
   ru: { name: 'Русский', dir: 'ltr', translation: ru },
   en: { name: 'English', dir: 'ltr', translation: en },
+  es: { name: 'Español', dir: 'ltr', translation: es },
 } as const
 type Language = keyof typeof locales
 type Preference = Language | 'system'

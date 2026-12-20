@@ -1,6 +1,6 @@
 {
   "name": "tchk-matrix",
-  "version": "0.4.126-matrix.1",
+  "version": "0.4.127-matrix.1",
   "description": "ТЧК для своего сервера Matrix",
   "scripts": {
     "test:locales": "node tests/locales.mjs && node tests/language.mjs",

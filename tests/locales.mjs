@@ -20,6 +20,9 @@ assert.equal(resolveLanguage(['ru-RU']), 'ru')
 assert.equal(resolveLanguage(['bad tag', 'en-GB']), 'en')
 assert.equal(resolveLanguage(['zz-ZZ', 'ru']), 'ru')
 assert.equal(resolveLanguage([]), 'en')
+for (const tag of ['es-ES', 'es-MX', 'es-419'])
+  assert.equal(resolveLanguage(['zz-ZZ', tag, 'en']), 'es')
+assert.equal(resolveLanguage(['ru', 'es']), 'ru')
 const baseManifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'))
 for (const [id, { translation, dir }] of Object.entries(locales)) {
   const suffix = id === 'ru' ? '' : '.' + id
@@ -41,7 +44,7 @@ for (const [id, { translation, dir }] of Object.entries(locales)) {
     assert.deepEqual(params(value), params(reference), id + ' ' + key)
   }
   await ui.changeLanguage(id)
-  for (const count of [0, 1, 1.5, 2, 5, 11, 21, 22, 101]) {
+  for (const count of [0, 1, 1.5, 2, 5, 11, 21, 22, 101, 1_000_000]) {
     for (const group of groups)
       assert.equal(
         tr(group, { count }),

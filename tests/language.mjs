@@ -99,6 +99,20 @@ try {
             await menu.waitFor({state:'hidden'})
             assert.equal(await clock.getAttribute('data-clock'), option)
           }
+          await selectLanguage(pick, 'es')
+          await p.waitForFunction(() => document.documentElement.lang === 'es')
+          await pane.getByText('Idioma', { exact: true }).first().waitFor()
+          assert.equal(await pick.getAttribute('data-language'), 'es')
+          assert.equal(await clock.innerText(), '12 horas')
+          assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+          await checkInstallName('es', 'DOT')
+          if (!small) {
+            const list = p.locator('aside .room strong')
+            for (const label of ['Mensajes guardados', 'Supervisión', 'Noticias'])
+              assert((await list.allTextContents()).includes(label), label)
+          }
+          if (process.env.SHOTS)
+            await p.screenshot({ path: process.env.SHOTS + '/' + engine.name() + width + 'es.png' })
           await selectLanguage(pick, 'ru')
           await p.waitForFunction(() => document.documentElement.lang === 'ru')
           await pane.getByText('Язык', { exact: true }).first().waitFor()

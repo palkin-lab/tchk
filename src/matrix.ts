@@ -38,7 +38,17 @@ export function body(e?: Ev): string {
 }
 export class Room {
   key: string
-  name: string
+  private roomName: string
+  get name() {
+    // Only built-in demo labels follow the interface language.
+    if (this.id === 'demo-saved') return tr('savedRoom')
+    if (this.id === 'demo-alerting') return tr('monitoring')
+    if (this.id === 'demo-news') return tr('news')
+    return this.roomName
+  }
+  set name(value: string) {
+    this.roomName = value
+  }
   id: string
   gaps: string[] = []
   joined = false
@@ -63,7 +73,7 @@ export class Room {
   }
   constructor(sample: Omit<Sample, 'conversation'>, id?: string) {
     this.key = sample.key
-    this.name = sample.name
+    this.roomName = sample.name
     this.icon = sample.icon
     this.id = id || 'demo-' + sample.key
     this.joined = true
