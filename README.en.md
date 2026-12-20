@@ -108,4 +108,4 @@ Choose **Settings → Connect Matrix** and sign in to a trusted homeserver with 
 
 [Setup and storage (RU)](./docs/INSTALL.md) · [Roadmap (RU)](./docs/ROADMAP.md) · [Contributing (RU)](./CONTRIBUTING.md)
 
-Code licensed under [MIT](./LICENSE). Rights to the [names and logo](./BRAND.md) remain with their owner. The build includes third-party notices.
+DOT code, including our UI customizations, is licensed under [MIT](./LICENSE). Rights to the [names and logo](./BRAND.md) remain with their owner. The build includes third-party notices.

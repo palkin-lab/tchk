@@ -2,6 +2,10 @@
 
 [ТЧК](./README.md) · [DOT](./README.en.md)
 
+Создавать Issues и pull requests могут только участники репозитория. Для сообщений об уязвимостях следуйте [инструкции по приватной отправке отчёта](./SECURITY.md).
+
+Only repository collaborators can open issues and pull requests. See [SECURITY.md](./SECURITY.md) for private vulnerability reports.
+
 ## Сообщить об ошибке
 
 Опишите, где вы заметили проблему, как её повторить и что ожидали увидеть. Укажите устройство, браузер и версию клиента. Если запускали установленное приложение, упомяните это.
