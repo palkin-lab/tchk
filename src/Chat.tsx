@@ -361,7 +361,24 @@ export function Chat({
   // A sync after resume can advance the 120-item window without a scroll event.
   const reading = useRef<Anchor | undefined>(undefined)
   const jumpGap = useRef(0)
-  const [sendingJump, setSendingJump] = useState(false)
+  const [jumpMode, setJumpMode] = useState<'send' | 'button' | null>(null)
+  const showJump = away && !jumpMode
+  // Keep the same node through a reversal so CSS resumes from its current opacity.
+  const [keepJump, setKeepJump] = useState(false)
+  const renderJump = showJump || keepJump || jumpMode === 'button'
+  useLayoutEffect(() => {
+    if (showJump) {
+      setKeepJump(true)
+      return
+    }
+    if (!keepJump) return
+    if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setKeepJump(false)
+      return
+    }
+    const timeout = setTimeout(() => setKeepJump(false), 180)
+    return () => clearTimeout(timeout)
+  }, [showJump, keepJump])
   function placeJump(list: HTMLElement) {
     list.scrollTop = list.scrollHeight - list.clientHeight - jumpGap.current
   }
@@ -399,7 +416,7 @@ export function Chat({
     if (jumpFrame.current === null) return
     cancelAnimationFrame(jumpFrame.current)
     jumpFrame.current = null
-    setSendingJump(false)
+    setJumpMode(null)
     jumpGap.current = 0
   }
   useLayoutEffect(() => stopJump, [visible, unavailable, key])
@@ -434,7 +451,7 @@ export function Chat({
     const distance = Math.min(end() - (center ? 0 : list.scrollTop), limit)
     if (distance < 1) return bottom()
     const duration = forSend ? 250 : 180 + 140 * (distance / limit)
-    setSendingJump(forSend)
+    setJumpMode(forSend ? 'send' : 'button')
     const start = performance.now()
     follow.current = false
     // Position the new window before the browser can paint it at the old offset.
@@ -501,6 +518,7 @@ export function Chat({
   function scroll() {
     if (!visible || !pane.current || jumpFrame.current !== null) return
     const p = pane.current
+    if (p.dataset.folding) return
     // The keyboard can resize both the viewport and every vh-sized photo
     // before ResizeObserver runs. A clamped scroll is not a reading gesture.
     if (
@@ -680,7 +698,7 @@ export function Chat({
         bottom = foot.offsetHeight
       const delta = top - insets.current.top
       insets.current = { top, bottom }
-      list.style.setProperty('--head-h', top + 'px')
+      root.style.setProperty('--head-h', top + 'px')
       root.style.setProperty('--dock-h', bottom + 'px')
       if (follow.current) list.scrollTop = list.scrollHeight
       else if (delta && restored.current && list.scrollTop > 0)
@@ -1018,9 +1036,7 @@ export function Chat({
       {...fileDrop.handlers}
       onWheelCapture={stopJump}
       onPointerDownCapture={stopJump}
-      onKeyDownCapture={() => {
-        if (!sendingJump) stopJump()
-      }}
+      onKeyDownCapture={() => { if (jumpMode !== 'send') stopJump() }}
       onPointerDown={focus}
       onFocus={focus}
     >
@@ -1472,21 +1488,19 @@ export function Chat({
             )}
           </ScrollArea>
           <div className="chat-dock" ref={dock}>
-            {(away || notice) && (
+            {(renderJump || notice) && (
               <div className="float">
-                {notice && (
-                  <span role="status" className="chat-notice">
-                    {notice === tr('saved') && (
-                      <Bookmark aria-hidden="true" />
-                    )}
-                    {notice}
-                  </span>
-                )}
-                {away && !sendingJump && (
+                {notice && <span role="status" className="chat-notice">
+                  {notice === tr('saved') && <Bookmark aria-hidden="true" />}
+                  {notice}
+                </span>}
+                {renderJump && (
                   <Button
                     variant="ghost"
                     onClick={() => jumpToLatest()}
-                    className="jump-latest"
+                    className={showJump || jumpMode === 'button' ? 'jump-action jump-latest' : 'jump-action'}
+                    inert={!showJump}
+                    aria-hidden={!showJump}
                     aria-label={
                       r.unread
                         ? tr('jumpUnread') + r.unread

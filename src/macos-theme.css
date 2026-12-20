@@ -269,31 +269,24 @@
   }
 }
 
-/* Смена темы кругом от кнопки (theme-toggle.tsx, themeDisk). Диск привязан
-   к нажатой кнопке через anchor positioning: центр задаёт вёрстка, JS
-   координат не считает, поэтому масштаб Windows, zoom и браузер центр не
-   сдвигают.
-   Фон: фон страницы темы, в которую переходим. */
-.theme-disk {
-  position: fixed;
-  position-anchor: --theme-origin;
-  left: anchor(center);
-  top: anchor(center);
-  /* радиус = диагональ окна: закрывает окно из любой точки и не растёт
-     впустую, иначе видимая часть роста сжимается в первую треть времени */
-  --disk-r: hypot(100vw, 100vh);
-  width: calc(2 * var(--disk-r));
-  height: calc(2 * var(--disk-r));
-  /* центр диска на центре кнопки; margin, а не translate: сборка Tailwind
-     выбрасывает свойство translate из обычного CSS */
-  margin: calc(-1 * var(--disk-r)) 0 0 calc(-1 * var(--disk-r));
-  transform: scale(0);
-  border-radius: 50%;
-  background: var(--grouped-light);
-  pointer-events: none;
-  z-index: 2147483000;
+/* Paint the themed workspace once. Fade only the old snapshot, with the
+   new page opaque underneath. Don't blend hundreds of bubbles behind glass. */
+@media (prefers-reduced-motion: no-preference) {
+  html:active-view-transition :is(.transition-colors,.transition-all,.transition,.primary,button,[data-slot=dialog-content],[data-slot=dialog-overlay]) {
+    transition-property: opacity, transform, scale, translate, rotate !important;
+  }
+  ::view-transition { pointer-events: none }
+  ::view-transition-group(root), ::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  ::view-transition-old(root) {
+    z-index: 1;
+    mix-blend-mode: normal;
+    animation: theme-fade 300ms ease-in-out both;
+  }
 }
-.theme-disk[data-to="dark"] { background: var(--grouped-dark); }
+@keyframes theme-fade { from { opacity: 1 } to { opacity: 0 } }
 
 /* Стекло: полупрозрачная подложка с размытием и насыщением, как materials
    в HIG. Цифр размытия Apple не публикует, 24px/180% — наш выбор. Без

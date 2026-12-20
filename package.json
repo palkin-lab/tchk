@@ -1,10 +1,11 @@
 {
   "name": "tchk-matrix",
-  "version": "0.4.122-matrix.1",
+  "version": "0.4.126-matrix.1",
   "description": "ТЧК для своего сервера Matrix",
   "scripts": {
     "test:locales": "node tests/locales.mjs && node tests/language.mjs",
     "test": "node tests/locales.mjs && node tests/sidebar.mjs && node tests/demo.mjs && node tests/matrix.mjs && node tests/media-scope.mjs && npm run test:send",
+    "test:interface": "node tests/typing.mjs && node tests/interface-motion.mjs && node tests/theme-motion.mjs",
     "test:send": "node tests/send.mjs",
     "build": "tsc --noEmit && vite build --base=/chat/ && node build.mjs",
     "dev": "vite --base=/chat/",

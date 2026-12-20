@@ -26,12 +26,16 @@ export function FoldText({ id, preview, expanded, expand, onToggle }: Props) {
     if (!body || !feed) return
     const collapse = expanded && !closing
     const y = button.getBoundingClientRect().top
+    const scrollStart = feed.scrollTop
+    let stickToEnd = false
     const from = getComputedStyle(body).height
     const refresh = onToggle()
     stop.current?.()
 
     function anchor() {
-      if (collapse && button.isConnected && feed?.clientHeight)
+      if (!button.isConnected || !feed?.clientHeight) return
+      if (stickToEnd) feed.scrollTop = feed.scrollHeight
+      else if (collapse)
         feed.scrollTop += Math.round(button.getBoundingClientRect().top - y)
     }
     function finish() {
@@ -72,6 +76,9 @@ export function FoldText({ id, preview, expanded, expand, onToggle }: Props) {
         expand(true)
       })
       to = getComputedStyle(body).height
+      // The feed resumes following within 55px of the end. Apply this small
+      // correction during the reveal, before ResizeObserver can snap it.
+      stickToEnd = feed.scrollHeight - feed.clientHeight - scrollStart < 55
     }
     const motion = body.animate(
       { height: [from, to], overflow: ['clip', 'clip'] },
@@ -82,13 +89,17 @@ export function FoldText({ id, preview, expanded, expand, onToggle }: Props) {
         id: 'fold-text',
       },
     )
+    feed.dataset.folding = id
+    // Replacing the Markdown can briefly clamp scrollTop in WebKit.
+    feed.scrollTop = scrollStart
     let frame = 0
     function follow() {
       anchor()
       frame = requestAnimationFrame(follow)
     }
-    if (collapse) frame = requestAnimationFrame(follow)
+    if (collapse || stickToEnd) frame = requestAnimationFrame(follow)
     stop.current = () => {
+      if (feed.dataset.folding === id) delete feed.dataset.folding
       cancelAnimationFrame(frame)
       motion.onfinish = null
       motion.cancel()

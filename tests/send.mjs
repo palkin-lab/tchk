@@ -228,6 +228,16 @@ async function run(browser, width, origin) {
       await root.locator('footer button[aria-busy=true]:disabled').waitFor()
       assert(await button.isDisabled())
       assert(await arrow.isVisible())
+      const pending = root.locator('.pending-caption')
+      const checkText = async () => {
+        await expect(pending).toHaveText('Эскизы для проверки')
+        await expect(pending).toHaveCSS('opacity', '1')
+        await expect(pending).toBeInViewport()
+      }
+      if (kind === 'caption') {
+        await p.waitForTimeout(320)
+        await checkText()
+      } else assert.equal(await pending.count(), 0)
       if (state.uploadGate) {
         assert.equal(state.attempts.length, start)
         if (files.length) assert(await loading.isEnabled())
@@ -250,6 +260,13 @@ async function run(browser, width, origin) {
       )
       await button.evaluate((el) => el.click())
       if (!mobile && !voice) await box.press('Enter')
+      if (kind === 'caption') {
+        await checkText()
+        await press(pending)
+        await box.fill('Следующее сообщение')
+        await checkText()
+        assert((await pending.boundingBox()).y < (await box.boundingBox()).y)
+      }
       state.sendGate.resolve()
       state.sendGate = null
       await root
@@ -261,7 +278,12 @@ async function run(browser, width, origin) {
       const sent = state.sent.slice(start)
       assert.equal(sent.length, count)
       if (voice) assert(sent[0]['org.matrix.msc3245.voice'])
-      if (kind === 'caption') assert.equal(sent[0].body, 'Эскизы для проверки')
+      if (kind === 'caption') {
+        assert.equal(sent[0].body, 'Эскизы для проверки')
+        assert.equal(await pending.count(), 0)
+        assert.equal(await box.inputValue(), 'Следующее сообщение')
+        await box.fill('')
+      }
       assert.deepEqual(
         sent.slice(Number(voice)).map((x) => x.filename),
         files.map((f) => f.name),

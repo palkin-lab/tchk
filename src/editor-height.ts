@@ -1,9 +1,11 @@
+import { editorScroll } from './editor-scroll'
 import { sendTiming } from './send-motion'
 
 // Measure at the same fractional width as the input, with no scrollbar.
 // Never reset the focused textarea to one row or use its animated height
 // to decide how many lines the user has typed.
-export function editorHeight(editor: HTMLTextAreaElement) {
+export function editorHeight(editor: HTMLTextAreaElement, track: HTMLElement) {
+  const scrollbar = editorScroll(editor, track)
   const probe = editor.cloneNode(false) as HTMLTextAreaElement
   probe.removeAttribute('id')
   probe.removeAttribute('name')
@@ -14,7 +16,10 @@ export function editorHeight(editor: HTMLTextAreaElement) {
   let width = 0,
     target = 0,
     frame = 0,
-    fits = true
+    fits = true,
+    previous = '',
+    minimum = 0,
+    maximum = 0
   function caret() {
     if (fits) editor.scrollTop = 0
     else if (editor.selectionStart === editor.value.length)
@@ -36,12 +41,38 @@ export function editorHeight(editor: HTMLTextAreaElement) {
       width === rect.width &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches &&
       !document.hidden
+    scrollbar.sync()
+    const value = editor.value
+    const stable = typing && !sending && rect.width === width && target > 0
+    const overflow = stable && editor.scrollHeight > editor.clientHeight + 1
+    // Appending cannot shrink an already fitting draft. Deletions and
+    // replacements on a single line cannot make the field any shorter.
+    if (stable && Math.abs(rect.height - target) < 1 &&
+        (overflow ? target === maximum : target === minimum ||
+          (fits && previous.length > 0 && value.length > previous.length && value.startsWith(previous)))) {
+      fits = !overflow
+      previous = fits ? value : ''
+      caret()
+      return
+    }
+    let full: number
+    if (overflow) {
+      // The real textarea exposes the complete line height when overflowing.
+      full = editor.scrollHeight + editor.offsetHeight - editor.clientHeight
+    } else {
+      // A taller box masks contraction. Only probe ambiguous edits, initial
+      // layout, width changes and programmatic resets.
+      probe.value = value
+      editor.parentElement!.append(probe)
+      const css = getComputedStyle(probe)
+      minimum = parseFloat(css.minHeight)
+      maximum = parseFloat(css.maxHeight)
+      full = probe.scrollHeight + probe.offsetHeight - probe.clientHeight
+      probe.remove()
+    }
     width = rect.width
-    probe.value = editor.value
-    editor.parentElement!.append(probe)
-    const full = probe.scrollHeight + probe.offsetHeight - probe.clientHeight
-    const next = Math.min(full, parseFloat(getComputedStyle(probe).maxHeight))
-    probe.remove()
+    const next = Math.min(full, maximum)
+    previous = full <= next ? value : ''
     fits = full <= next
     if (animate && target === next) {
       caret()
@@ -63,7 +94,7 @@ export function editorHeight(editor: HTMLTextAreaElement) {
       const t = Math.max(0, Math.min(1, (now - start) / duration))
       editor.style.height = next + (from - next) * (1 - t) ** 3 + 'px'
       if (t < 1) frame = requestAnimationFrame(step)
-      else stop()
+      else { stop(); scrollbar.sync() }
       caret()
     }
     step(start)
@@ -90,6 +121,7 @@ export function editorHeight(editor: HTMLTextAreaElement) {
     dispose() {
       cancelAnimationFrame(resize)
       observer.disconnect()
+      scrollbar.dispose()
       stop()
     },
   }

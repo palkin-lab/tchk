@@ -11,7 +11,9 @@ export function matchesPhoto(e: Ev, file: Attachment) {
 }
 const rect = (e: Element) => e.getBoundingClientRect()
 export function capturePhotos(field: HTMLElement, files: Attachment[]) {
-  const editor = field.querySelector('textarea') ?? field
+  // The live editor may already contain a different, unsent message.
+  const caption = field.querySelector<HTMLElement>('.pending-caption')
+  const editor = caption ?? field.querySelector('textarea') ?? field
   const voice = field.querySelector('.voice-preview .row')
   const draft = Array.from(field.querySelectorAll<HTMLElement>('.attachment'))
   // Voice is sent first but its playback controls sit below the other files.
@@ -27,6 +29,7 @@ export function capturePhotos(field: HTMLElement, files: Attachment[]) {
   const box = rect(field)
   const tag = field.querySelector('.quote-link')
   const text = rect(editor)
+  if (caption) box.height = text.bottom - box.top
   const left = parseFloat(style.paddingLeft)
   return {
     files,

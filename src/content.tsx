@@ -380,7 +380,7 @@ export function Composer({
   fileReceiver,
 }: Props) {
   const store = c.prefix + r.key + ':draft'
-  const [text, write] = useState(c.storage.getItem(store) || ''),
+  const [text, write] = useState(() => c.storage.getItem(store) || ''),
     [files, attach] = useState<Attachment[]>([]),
     [progress, report] = useState('')
   const a = files[0]
@@ -389,15 +389,18 @@ export function Composer({
     signal = useRef<Signal>({ bars: [], sampledAt: 0 }),
     [sending, setBusy] = useState(false),
     [failure, fail] = useState('')
+  const track = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null),
     picker = useRef<HTMLInputElement>(null),
     kind = useRef(''),
     rec = useRef<MediaRecorder | null>(null)
-  const ticket = useRef(c.storage.getItem(store + ':txn') || ''),
+  const [initialTicket] = useState(() => c.storage.getItem(store + ':txn') || '')
+  const ticket = useRef(initialTicket),
     guard = useRef(false)
   // The submitted draft and its retry ID stay intact until Matrix acknowledges it.
   const nextKey = store + ':following'
-  const following = useRef(c.storage.getItem(nextKey) || '')
+  const [initialFollowing] = useState(() => c.storage.getItem(nextKey) || '')
+  const following = useRef(initialFollowing)
   function setFollowing(value: string) {
     following.current = value
     if (value) c.storage.setItem(nextKey, value)
@@ -417,7 +420,33 @@ export function Composer({
   const hasVoice = a?.type === 'm.audio'
   const fieldRef = useRef<HTMLDivElement>(null)
   const hasFiles = !!a
-  const submitted = useRef({ caption: '', height: 0 })
+  const submitted = useRef({ caption: '', scrollTop: 0 })
+  const pendingText = useRef<HTMLDivElement>(null)
+  const [composingNext, setComposingNext] = useState(false)
+  const caption = sending && hasFiles && !hasVoice ? submitted.current.caption : ''
+  const splitDraft = !!caption && (!!text || composingNext)
+  useLayoutEffect(() => {
+    const copy = pendingText.current
+    const field = fieldRef.current
+    if (!caption || !copy || !field) return
+    const chat = field.closest<HTMLElement>('.chat')!
+    const head = chat.querySelector<HTMLElement>('.chat-head')!
+    // A software keyboard or a split panel can leave less space than 100dvh.
+    // Keep the text visible and let the thumbnail list take the remaining space.
+    const measure = () => {
+      const room = chat.clientHeight - head.offsetHeight
+      field.style.setProperty('--draft-room', Math.max(0, room) + 'px')
+    }
+    measure()
+    copy.scrollTop = submitted.current.scrollTop
+    const observer = new ResizeObserver(measure)
+    observer.observe(chat)
+    observer.observe(head)
+    return () => {
+      observer.disconnect()
+      field.style.removeProperty('--draft-room')
+    }
+  }, [caption])
   const landing = useRef(false)
   const offerVoice = !!a && !hasVoice && !text.trim() && !sending
   function change(t: string) {
@@ -491,7 +520,7 @@ export function Composer({
   useLayoutEffect(() => {
     const editor = box.current
     if (!editor) return
-    const height = editorHeight(editor)
+    const height = editorHeight(editor, track.current!)
     fitEditor.current = (joined) => {
       height.fit(sendingText.current, landing.current || ((joined || onPhone()) && sendingText.current))
       landing.current = false
@@ -503,8 +532,12 @@ export function Composer({
     }
   }, [mode, hasVoice])
   useLayoutEffect(() => {
+    // Native typing already set value. Reflect only external edits (restore,
+    // commands, send, retry) without React rewriting the textarea's text node.
+    const editor = box.current
+    if (editor && editor.value !== text) editor.value = text
     fitEditor.current?.(!!quote)
-  }, [text, mode, hasVoice, offerVoice, quote, hideQuote, hasFiles])
+  }, [text, mode, hasVoice, offerVoice, quote, hideQuote, hasFiles, splitDraft])
   useEffect(() => {
     if (mode || sending || a || failure) blockers.add(r.key)
     return () => {
@@ -730,7 +763,8 @@ export function Composer({
     const batch = files.slice()
     pending.current = batch
     const finishAttachments = hasFiles && field ? beginAttachments(batch, field) : undefined
-    if (finishAttachments && box.current) submitted.current = { caption: b, height: box.current!.offsetHeight }
+    submitted.current = { caption: hasFiles ? b : '', scrollTop: box.current?.scrollTop ?? 0 }
+    setComposingNext(false)
     write(following.current)
     setBusy(true)
     fail('')
@@ -1108,20 +1142,30 @@ export function Composer({
             <div ref={fieldRef} className="compose-field" data-reply={!!citation || hasFiles} data-voice-option={offerVoice}>
               {citation}
               {tray}
-              {sending && hasFiles && !text && submitted.current.caption && (
-                <div aria-hidden="true" className="pending-caption" style={{height: submitted.current.height}}>
-                  {submitted.current.caption}
+              {caption && (
+                <div
+                  className="pending-caption"
+                  ref={pendingText}
+                  dir="auto"
+                  data-following={splitDraft || undefined}
+                  onClick={() => {
+                    if (splitDraft) return
+                    setComposingNext(true)
+                    box.current?.focus({ preventScroll: true })
+                  }}
+                >
+                  {caption}
                 </div>
               )}
               <textarea
-                dir="auto" style={sending && hasFiles && !text ? { minHeight: submitted.current.height } : undefined}
+                dir="auto"
                 ref={box}
+                onBlur={() => { if (composingNext) setComposingNext(false) }}
                 placeholder={
                   sending ? tr('nextMessage') : a ? tr('caption') : tr('message')
                 }
-                aria-label={tr('messageFor') + r.name}
+                aria-label={caption ? tr('nextMessage') : tr('messageFor') + r.name}
                 rows={1}
-                value={text}
                 onPaste={paste}
                 onChange={(e) => updateDraft(e.target.value)}
                 onKeyDown={(e) => {
@@ -1137,6 +1181,7 @@ export function Composer({
                   }
                 }}
               />
+              <div ref={track} className="draft-track" aria-hidden="true" hidden><div /></div>
               {offerVoice && (
                 <Button
                   variant="ghost"

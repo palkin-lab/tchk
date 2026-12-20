@@ -1,13 +1,9 @@
+/* Use a single face for Cyrillic, spaces and punctuation. Splitting them
+   into different font runs makes long Russian drafts expensive to reflow. */
 @font-face {
   font-family: 'Geist Variable';
   font-weight: 100 900;
-  src: url('./geist-latin-wght-normal.woff2');
-}
-@font-face {
-  font-family: 'Geist Variable';
-  font-weight: 100 900;
-  src: url('./geist-cyrillic-wght-normal.woff2');
-  unicode-range: U+0400-052F;
+  src: url('./geist-variable.woff2');
 }
 
 /* The UI kit owns theme, controls, surfaces and typography.
@@ -815,7 +811,7 @@ audio {
   border-radius: 24px;
   color: var(--ink);
 }
-.float .jump-latest {
+.float .jump-action {
   position: relative;
   flex: none;
   width: 42px;
@@ -823,11 +819,22 @@ audio {
   padding: 0;
   border-radius: 50%;
 }
-.jump-latest svg {
+/* Hide hit testing immediately, independently of the departure animation. */
+.chat .float .jump-action[aria-hidden=true] { pointer-events: none; opacity: 0 }
+@media (prefers-reduced-motion: no-preference) {
+  .chat .float .jump-action {
+    transition: opacity 180ms ease-out, transform 180ms ease-out;
+  }
+  .chat .float .jump-action[aria-hidden=true] { transform: translateY(7px) scale(.92) }
+  @starting-style {
+    .chat .float .jump-latest { opacity: 0; transform: translateY(7px) scale(.92) }
+  }
+}
+.jump-action svg {
   width: 21px;
   height: 21px;
 }
-.jump-latest span {
+.jump-action span {
   position: absolute;
   top: -7px;
   right: -4px;
@@ -1695,6 +1702,7 @@ audio {
 }
 .chat footer > .recorder { margin-bottom: 0 }
 .chat .clip-island {
+  transition-property: color, background-color, box-shadow, translate;
   width: var(--control);
   height: var(--control);
   flex: none;
@@ -1722,7 +1730,31 @@ audio {
   border-block: 13px solid transparent;
   background-clip: border-box;
   padding-block: 0;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+.chat .compose-field > textarea::-webkit-scrollbar { display: none }
+.draft-track {
+  position: absolute;
+  bottom: 13px;
+  right: 44px;
+  width: 12px;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+.draft-track > div {
+  width: 4px;
+  margin-inline: auto;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 40%, transparent);
+}
+@media (hover: hover) {
+  .draft-track:hover > div { width: 6px }
+}
+@media (pointer: coarse) {
+  .draft-track { pointer-events: none; opacity: 0; transition: opacity 160ms ease-out }
+  .draft-track[data-active] { opacity: 1; transition-duration: 0ms }
+  .draft-track > div { width: 3px }
 }
 .chat .compose-field[data-reply='true']:has(textarea:focus),
 .chat .compose-field[data-reply='false'] > textarea:focus {
@@ -2147,11 +2179,11 @@ audio {
     font-size: 15px;
     line-height: 19px;
   }
-  .narrow .float .jump-latest {
+  .narrow .float .jump-action {
     width: var(--control);
     height: var(--control);
   }
-  .narrow .jump-latest svg {
+  .narrow .jump-action svg {
     width: 24px;
     height: 24px;
   }
@@ -2245,7 +2277,8 @@ audio {
   scroll-padding-bottom: var(--dock-h, 0px);
 }
 .chat .feed ~ [data-slot='scroll-area-scrollbar'] {
-  height: max(0px, calc(100% - var(--dock-h, 0px)));
+  margin-top: var(--head-h, 0px);
+  height: max(0px, calc(100% - var(--head-h, 0px) - var(--dock-h, 0px)));
   overflow: hidden;
 }
 @media (pointer: coarse) {
@@ -2325,6 +2358,16 @@ audio {
     --edge-blur: 4px;
     top: calc(6px - 15px);
     bottom: 0;
+  }
+  /* At the end of the feed, the bottom inset leaves only the canvas
+     behind the dock. Keep the editor glass and restore both other filters
+     when a message scrolls underneath or the draft leaves the field. */
+  .chat > [data-slot="scroll-area"]:not([data-overflow-y-end])
+    + .chat-dock:has(textarea:focus:not(:placeholder-shown))::before,
+  .chat > [data-slot="scroll-area"]:not([data-overflow-y-end])
+    + .chat-dock:has(textarea:focus:not(:placeholder-shown)) .clip-island {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 /* With no pin or search row, fade the scrolling content only.
@@ -2783,16 +2826,19 @@ audio {
   to { transform: rotate(180deg) }
 }
 
-/* Only the desktop settings dialog softens the chat behind it. */
-[data-slot="dialog-overlay"]:has(~ [data-settings-window]) {
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+/* Desktop settings live in a portal outside #root. Blur the workspace as
+   one layer instead of resampling all the glass behind a full-screen overlay. */
+body:has([data-settings-window]) #root {
+  filter: blur(6px);
+}
+body:has([data-settings-window]) #root *,
+body:has([data-settings-window]) #root *::before,
+body:has([data-settings-window]) #root *::after {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  [data-slot="dialog-overlay"]:has(~ [data-settings-window]) {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
+  body:has([data-settings-window]) #root { filter: none }
 }
 
 .chat .compose-field[data-reply='true'] {
@@ -2932,25 +2978,59 @@ audio {
 .photo-flight > img {display:block;border-radius:6px;object-fit:cover}
 .photo-flight > .md {overflow:hidden}
 
+/* Keep the submitted message in place until the group is acknowledged.
+   The same native textarea stays focused for the next draft. */
+.chat .compose-field:has(> .pending-caption) {
+  display: flex;
+  flex-direction: column;
+  max-height: max(150px, calc(var(--draft-room,100dvh) - 18px - env(safe-area-inset-bottom)));
+}
+.compose-field:has(> .pending-caption) > .file-tray {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.chat .compose-field:has(> .pending-caption) .file-tray [data-files] {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
 .compose-field .pending-caption {
-  position:absolute;
-  bottom:0;
-  left:0;
-  right:0;
-  padding:13px 52px 13px var(--quote-inset);
-  line-height:22px;
-  white-space:pre-wrap;
-  overflow:hidden;
-  overflow-wrap:anywhere;
-  pointer-events:none;
-  animation:caption-wait 90ms 150ms both;
+  flex: none;
+  border-block: 13px solid transparent;
+  padding-inline: var(--quote-inset) 52px;
+  min-height: var(--control);
+  max-height: 136px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  cursor: text;
 }
-@keyframes caption-wait {from {opacity:1} to {opacity:0}}
-.compose-field .pending-caption + textarea:placeholder-shown {animation:restore-hint 90ms 150ms backwards}
-@media(prefers-reduced-motion:reduce){
-  .compose-field .pending-caption {display:none}
-  .compose-field .pending-caption + textarea:placeholder-shown {animation:none}
+.pending-caption::-webkit-scrollbar { display: none }
+.pending-caption:not([data-following]) ~ textarea {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
 }
+.pending-caption[data-following] {
+  cursor: auto;
+  box-shadow: 0 1px var(--glass-border);
+  /* Reserve whole text lines between the two 13px insets. */
+  max-height: 48px;
+  max-height: clamp(48px, 26px + round(down, var(--draft-room) - 316px, 22px), 136px);
+}
+.chat .compose-field .pending-caption[data-following] ~ textarea {
+  flex: none;
+  max-height: 48px;
+  max-height: clamp(48px, 26px + round(down, var(--draft-room) - 266px, 22px), 92px);
+}
+
 
 
 /* A single glass surface in compose, record and listen modes. */
