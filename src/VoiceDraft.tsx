@@ -1,7 +1,7 @@
 import { playableWave } from './voice-parts'
-import { readWaveform } from './voice-waveform'
+import { messageHeights, readWaveform } from './voice-waveform'
 import { tr } from './i18n.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Slider } from '@base-ui/react/slider'
 import { PlaybackIcon } from './MicroMotion'
 import { Trash2, ArrowUp, Mic, RefreshCw, X } from 'lucide-react'
@@ -132,6 +132,8 @@ export function VoiceDraft({
 
 type VoiceInfo = { duration?: number; waveform?: number[] }
 
+let activeMessage: HTMLAudioElement | null = null
+
 function Playback({
   audio,
   info,
@@ -152,8 +154,33 @@ function Playback({
   const [length, duration] = useState(
     Number.isFinite(reported) && reported > 0 ? reported : 0.1,
   )
-  const bars: number[] = Array.isArray(info?.waveform) ? info.waveform : []
+  const message = src !== undefined
   const track = useRef<HTMLDivElement>(null)
+  const [count, setCount] = useState(message ? 39 : 60)
+  useLayoutEffect(() => {
+    if (!message) return
+    const el = track.current!
+    const player = audio.current
+    const fit = (width: number) => {
+      if (width > 0) setCount(Math.max(1, Math.floor((width + 2) / 5)))
+    }
+    fit(el.getBoundingClientRect().width)
+    const observer = new ResizeObserver(([entry]) => fit(entry.contentRect.width))
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      if (activeMessage === player) activeMessage = null
+    }
+  }, [message, audio])
+  const heights = useMemo(() => {
+    const bars = Array.isArray(info?.waveform) ? info.waveform : []
+    if (message) return messageHeights(bars, count)
+    return Array.from({ length: count }, (_, i) => {
+      const sample = Number(bars[Math.floor(i * bars.length / count)]) || 0
+      return 4 + Math.min(1024, Math.max(0, sample)) / 42
+    })
+  }, [message, count, info?.waveform])
+  const time = clock(position > 0 || playing ? position : length)
   function syncDuration(el: HTMLAudioElement) {
     const d = el.duration
     if (!Number.isFinite(d) || d <= 0) return
@@ -173,12 +200,12 @@ function Playback({
     let frame: number
     function paint() {
       if (el.paused) return
-      node.style.setProperty('--played', String(60 * el.currentTime / length))
+      node.style.setProperty('--played', String(count * el.currentTime / length))
       frame = requestAnimationFrame(paint)
     }
     paint()
     return () => cancelAnimationFrame(frame)
-  }, [playing, length, audio])
+  }, [playing, length, audio, count])
   return (
     <>
       <audio
@@ -186,7 +213,13 @@ function Playback({
         src={src || undefined}
         hidden
         preload={preload}
-        onPlay={() => play(true)}
+        onPlay={e => {
+          if (message) {
+            if (activeMessage !== e.currentTarget) activeMessage?.pause()
+            activeMessage = e.currentTarget
+          }
+          play(true)
+        }}
         onPause={() => play(false)}
         onLoadedMetadata={e => syncDuration(e.currentTarget)}
         onDurationChange={e => syncDuration(e.currentTarget)}
@@ -211,7 +244,9 @@ function Playback({
           }
           fail(false)
           if (a.ended) a.currentTime = 0
-          void a.play().catch(() => fail(true))
+          void a.play().catch(error => {
+            if (error?.name !== 'AbortError') fail(true)
+          })
         }}
       >
         <PlaybackIcon playing={playing} />
@@ -243,25 +278,10 @@ function Playback({
           <Slider.Track
             ref={track}
             className="voice-bars"
-            style={{ '--played': 60 * position / length } as React.CSSProperties}
+            style={{ '--played': count * position / length } as React.CSSProperties}
           >
-            {Array.from({ length: 60 }, (_, i) => (
-              <i
-                key={i}
-                style={{
-                  height:
-                    4 +
-                    Math.min(
-                      1024,
-                      Math.max(
-                        0,
-                        Number(bars[Math.floor((i * bars.length) / 60)]) || 0,
-                      ),
-                    ) /
-                      42,
-                  '--sample': i,
-                } as React.CSSProperties}
-              />
+            {heights.map((height, i) => (
+              <i key={i} style={{ height, '--sample': i } as React.CSSProperties} />
             ))}
             <Slider.Thumb
               className="voice-cursor"
@@ -271,9 +291,25 @@ function Playback({
           </Slider.Track>
         </Slider.Control>
       </Slider.Root>
-      <div className="voice-duration">
-        {clock(position > 0 || playing ? position : length)}
-      </div>
+      {message ? (
+        <button
+          type="button"
+          className="voice-duration"
+          title={tr('stopPlayback')}
+          aria-label={tr('stopPlayback') + ', ' + time}
+          onClick={() => {
+            const el = audio.current!
+            pendingSeek.current = null
+            el.pause()
+            if (el.readyState) el.currentTime = 0
+            play(false)
+            seek(0)
+            track.current?.style.setProperty('--played', '0')
+          }}
+        >
+          {time}
+        </button>
+      ) : <div className="voice-duration">{time}</div>}
     </>
   )
 }

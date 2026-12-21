@@ -967,10 +967,10 @@ audio {
   border-radius: 8px;
 }
 @container (max-width: 520px) {
-  .voice-bars i:nth-of-type(even) {
+  :is(.voice-draft, .flight-voice) .voice-bars i:nth-of-type(even) {
     display: none;
   }
-  .voice-bars i {
+  :is(.voice-draft, .flight-voice) .voice-bars i {
     --density: .5;
     width: 2%;
   }
@@ -3144,9 +3144,30 @@ body:has([data-settings-window]) #root *::after {
 .chat-notice { display:flex; align-items:center;gap:6px }
 .chat-notice svg { width:16px;height:16px;fill:currentColor }
 .voice-message { display:flex; align-items:center; gap:4px; width:300px;max-width:100%;min-width:0 }
-.voice-message button { width:42px;height:42px;flex:none;border-radius:50%;padding:0 }
+.voice-message button:not(.voice-duration) { width:42px;height:42px;flex:none;border-radius:50%;padding:0 }
 .voice-message button svg { width:22px;height:22px }
-.voice-message .voice-duration { font-size:13px }
+.voice-message .voice-duration {
+  font-size:13px;
+  min-width:4ch;
+  min-height:40px;
+  text-align:right;
+  padding:0;
+  flex:none;
+  cursor:pointer;
+}
+.voice-message .voice-bars {
+  --idle: .46;
+  justify-content:center;
+  gap:2px;
+  height:34px;
+}
+.dark .voice-message .voice-bars { --idle:.54 }
+.voice-message .voice-bars i {
+  display:block;
+  flex:0 0 3px;
+  width:3px;
+  opacity:clamp(var(--idle), var(--idle) + (1 - var(--idle)) * (var(--played, 0) - var(--sample)), 1);
+}
 @media (prefers-reduced-motion: no-preference) {
   .voice-message .voice-bars i { transition: height 180ms ease-out }
 }

@@ -136,6 +136,7 @@
   "stopSending": "Detener envío",
   "joinVoiceFailed": "No se pudo unir la grabación. Se conservó el audio anterior.",
   "audioFailed": "No se pudo reproducir la grabación.",
+  "stopPlayback": "Detener y volver al inicio",
   "pausePreview": "Pausar reproducción",
   "listen": "Escuchar",
   "recordingPosition": "Posición de reproducción",

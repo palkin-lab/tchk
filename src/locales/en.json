@@ -136,6 +136,7 @@
   "stopSending": "Stop sending",
   "joinVoiceFailed": "Could not join the recording. Your previous audio is still here.",
   "audioFailed": "Couldn’t play the recording.",
+  "stopPlayback": "Stop and return to the beginning",
   "pausePreview": "Pause playback",
   "listen": "Listen",
   "recordingPosition": "Playback position",
