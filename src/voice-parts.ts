@@ -49,6 +49,11 @@ function wave(blocks: Blob[]) {
   return new Blob([header, ...blocks], { type: 'audio/wav' })
 }
 
+// For clients whose media player cannot seek a local Ogg voice message.
+export async function playableWave(audio: Blob) {
+  return wave([await mono(audio)])
+}
+
 export async function voiceAttachment(parts: VoicePart[]): Promise<Attachment> {
   let audio = parts[0].audio
   let duration = parts[0].duration

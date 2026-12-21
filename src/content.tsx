@@ -217,7 +217,7 @@ export function Media({
   local?: File
 }) {
   const localMedia = useRef(local)
-  const [url, set] = useState(''),
+  const [{ url, blob }, set] = useState<{ url: string; blob?: Blob }>({ url: '' }),
     [error, fail] = useState(false),
     [retry, reload] = useState(0)
   const video = o.msgtype === 'm.video',
@@ -233,19 +233,19 @@ export function Media({
       if (!c.demo && o.url?.startsWith('mxc://'))
         void cachedMedia(c, kind, o.url, async () => file).catch(() => {})
       const src = URL.createObjectURL(file)
-      set(src)
+      set({ url: src, blob: file })
       return () => URL.revokeObjectURL(src)
     }
     const ctrl = new AbortController()
     const loading = c.demo
-      ? c.media(o.url)
+      ? c.media(o.url).then(url => ({ url }))
       : cachedMedia(c, kind, o.url, () => c.mediaBlob(o.url, ctrl.signal), ctrl.signal)
-          .then(({ blob }) => URL.createObjectURL(blob))
+          .then(({ blob }) => ({ url: URL.createObjectURL(blob), blob }))
     loading
-      .then((u) => {
-        link = u
-        if (!gone) set(u)
-        else if (!c.demo) URL.revokeObjectURL(u)
+      .then((media) => {
+        link = media.url
+        if (!gone) set(media)
+        else if (!c.demo) URL.revokeObjectURL(media.url)
       })
       .catch(() => { if (!gone) fail(true) })
     return () => {
@@ -276,10 +276,20 @@ export function Media({
     )
   if (video) return <VideoItem key={o.url} c={c} content={o} local={local} />
   if (!audio) return <DocumentItem key={o.url} c={c} content={o} onError={err} />
-  if (o['org.matrix.msc3245.voice'])
+  if (o['org.matrix.msc3245.voice'] || o['m.voice']) {
+    const meta = o['org.matrix.msc1767.audio'] ?? o['m.audio']
     return (
-      <VoiceMessage src={url} info={o['org.matrix.msc1767.audio'] || o.info} />
+      <VoiceMessage
+        key={o.url}
+        src={url}
+        blob={blob}
+        info={{
+          duration: meta?.duration ?? o.info?.duration,
+          waveform: meta?.waveform ?? o.info?.waveform,
+        }}
+      />
     )
+  }
   return (
     <audio
       controls

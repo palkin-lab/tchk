@@ -1,3 +1,5 @@
+import { playableWave } from './voice-parts'
+import { readWaveform } from './voice-waveform'
 import { tr } from './i18n.ts'
 import { useEffect, useRef, useState } from 'react'
 import { Slider } from '@base-ui/react/slider'
@@ -134,20 +136,34 @@ function Playback({
   audio,
   info,
   src,
+  preload = 'metadata',
   fail,
 }: {
   audio: React.RefObject<HTMLAudioElement | null>
   info?: VoiceInfo
   src?: string
+  preload?: 'auto' | 'metadata'
   fail: (error: boolean) => void
 }) {
   const [playing, play] = useState(false)
   const [position, seek] = useState(0)
+  const pendingSeek = useRef<number | null>(null)
+  const reported = (info?.duration ?? 0) / 1000
   const [length, duration] = useState(
-    Math.max(0.1, (info?.duration || 0) / 1000),
+    Number.isFinite(reported) && reported > 0 ? reported : 0.1,
   )
   const bars: number[] = Array.isArray(info?.waveform) ? info.waveform : []
   const track = useRef<HTMLDivElement>(null)
+  function syncDuration(el: HTMLAudioElement) {
+    const d = el.duration
+    if (!Number.isFinite(d) || d <= 0) return
+    // WebKit may round an Opus stream just below a whole second.
+    duration(reported > 0 && Math.abs(d - reported) < .5 ? reported : d)
+    if (el.readyState && pendingSeek.current !== null) {
+      el.currentTime = Math.min(d, pendingSeek.current)
+      pendingSeek.current = null
+    }
+  }
   // The audio timeupdate event is too infrequent for short messages.
   // Paint only the active track between events, without rerendering the chat.
   useEffect(() => {
@@ -169,14 +185,14 @@ function Playback({
         ref={audio}
         src={src || undefined}
         hidden
-        preload="metadata"
+        preload={preload}
         onPlay={() => play(true)}
         onPause={() => play(false)}
-        onLoadedMetadata={(e) => {
-          const d = e.currentTarget.duration
-          if (Number.isFinite(d) && d > 0) duration(d)
+        onLoadedMetadata={e => syncDuration(e.currentTarget)}
+        onDurationChange={e => syncDuration(e.currentTarget)}
+        onTimeUpdate={e => {
+          if (pendingSeek.current === null) seek(e.currentTarget.currentTime)
         }}
-        onTimeUpdate={(e) => seek(e.currentTarget.currentTime)}
         onEnded={() => {
           play(false)
           seek(0)
@@ -208,10 +224,14 @@ function Playback({
         step={0.05}
         onValueChange={(value) => {
           const a = audio.current!
-          if (a.readyState) {
+          // On iOS the waveform can be ready before the media timeline.
+          if (a.readyState && a.duration > 0) {
+            pendingSeek.current = null
             a.currentTime = value
-            seek(value)
-          }
+          } else if (src) {
+            pendingSeek.current = value
+          } else return
+          seek(value)
         }}
       >
         <Slider.Control
@@ -258,20 +278,71 @@ function Playback({
   )
 }
 
-export function VoiceMessage({ src, info }: { src: string; info?: VoiceInfo }) {
+export function VoiceMessage({ src, info, blob }: { src: string; info?: VoiceInfo; blob?: Blob }) {
   const audio = useRef<HTMLAudioElement>(null)
   const [failed, fail] = useState(false)
-  if (
-    failed ||
-    !Array.isArray(info?.waveform) ||
-    !Number.isFinite(info.duration) ||
-    !info.duration ||
-    info.duration < 0
-  )
-    return <audio controls preload="metadata" src={src || undefined} />
+  const [converted, setConverted] = useState('')
+  const [samples, setSamples] = useState<number[]>()
+  const supplied = Array.isArray(info?.waveform) && info.waveform.length > 0
+  const duration = info?.duration
+  // WebKit can report a zero-length, unseekable Ogg stream with metadata
+  // preload. Read the already downloaded local clip, never a remote URL.
+  const localClip = blob && blob.size <= 16 * 1024 * 1024 && src.startsWith('blob:')
+  useEffect(() => {
+    const el = audio.current
+    if (!el || !localClip || !blob || !blob.type.includes('ogg') || (duration || 0) > 900000) return
+    let gone = false, started = false, url = ''
+    // Some WebKit builds can decode Opus with Web Audio but cannot
+    // seek the original container. Convert only a failed local clip.
+    const check = () => {
+      if (started || (!el.error && !(el.readyState && el.duration === 0))) return
+      started = true
+      void playableWave(blob).then(wav => {
+        if (gone) return
+        url = URL.createObjectURL(wav)
+        setConverted(url)
+        fail(false)
+      }).catch(() => { /* Keep the original source available for playback. */ })
+    }
+    el.addEventListener('error', check)
+    el.addEventListener('loadedmetadata', check)
+    check()
+    return () => {
+      gone = true
+      el.removeEventListener('error', check)
+      el.removeEventListener('loadedmetadata', check)
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [localClip, blob, duration])
+  useEffect(() => {
+    const player = audio.current?.parentElement
+    if (!player || failed || supplied || !blob || !localClip ||
+        typeof IntersectionObserver === 'undefined') return
+    const ctrl = new AbortController()
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return
+      observer.disconnect()
+      // Avoid decoding long recordings into memory just to draw the preview.
+      const seconds = audio.current?.duration || (duration || 0) / 1000
+      if (seconds > 15 * 60) return
+      readWaveform(blob, ctrl.signal, setSamples)
+    })
+    observer.observe(player)
+    return () => {
+      ctrl.abort()
+      observer.disconnect()
+    }
+  }, [blob, supplied, failed, duration, localClip])
+  if (failed) return <audio controls preload="metadata" src={src || undefined} />
   return (
     <div className="voice-message">
-      <Playback audio={audio} info={info} src={src} fail={fail} />
+      <Playback
+        audio={audio}
+        info={supplied ? info : { duration, waveform: samples }}
+        src={converted || src}
+        preload={localClip && !supplied ? 'auto' : 'metadata'}
+        fail={fail}
+      />
     </div>
   )
 }
