@@ -397,7 +397,7 @@ export function Composer({
   const a = files[0]
   const [mode, record] = useState(''),
     [ms, tick] = useState(0),
-    signal = useRef<Signal>({ bars: [], sampledAt: 0 }),
+    signal = useRef<Signal>({ bars: [] }),
     [sending, setBusy] = useState(false),
     [failure, fail] = useState('')
   const track = useRef<HTMLDivElement>(null)
@@ -649,7 +649,7 @@ export function Composer({
         last = performance.now()
       const bars: number[] = []
       const history = previous.flatMap(p => p.bars)
-      signal.current = { bars: history, sampledAt: 0 }
+      signal.current = { bars: history }
       const update = () => {
         const now = stopTime.current ?? performance.now()
         elapsed += now - last
@@ -668,7 +668,7 @@ export function Composer({
         )
         bars.push(Math.round(volume * 1024))
         history.push(bars[bars.length - 1])
-        signal.current.sampledAt = last
+        signal.current.onSample?.()
       }
       m.onstart = () => {
         if (releaseMic.current !== release || m.state !== 'recording') return

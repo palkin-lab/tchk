@@ -298,9 +298,16 @@ export function Chat({
     const p = pane.current
     if (!p) return
     const y = p.getBoundingClientRect().top + insets.current.top
-    const el = Array.from(
-      p.querySelectorAll<HTMLElement>('article[data-id]'),
-    ).find((x) => x.getBoundingClientRect().bottom > y)
+    // Messages are stacked in document order. Avoid measuring the whole
+    // history on every scroll event when reading near the end of a chat.
+    const rows = p.querySelectorAll<HTMLElement>('article[data-id]')
+    let lo = 0, hi = rows.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (rows[mid].getBoundingClientRect().bottom > y) hi = mid
+      else lo = mid + 1
+    }
+    const el = rows[lo]
     if (el)
       return { id: el.dataset.id!, offset: el.getBoundingClientRect().top - y }
   }

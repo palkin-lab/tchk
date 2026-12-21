@@ -1040,12 +1040,19 @@ audio {
 .album-image:not([data-span='6']) .picture img {
   object-fit: cover;
 }
-.wave {
+.wave-window {
   min-width: 0;
   width: 0;
   flex: 1;
-  display: block;
   height: 34px;
+  overflow: hidden;
+  contain: paint;
+  mask-image: linear-gradient(to right, transparent, black 8px, black calc(100% - 7px), transparent);
+}
+.wave-window .wave {
+  display: block;
+  max-width: none;
+  height: 100%;
   color: var(--ink);
 }
 .recorder .row {

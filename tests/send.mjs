@@ -199,8 +199,16 @@ async function run(browser, width, origin) {
     async function recordVoice(resume = false) {
       const title = resume ? 'Продолжить запись' : 'Записать голосовое'
       await press(root.getByTitle(title, { exact: true }))
-      await root.locator('canvas.wave').waitFor()
+      const wave = root.locator('canvas.wave')
+      await wave.waitFor()
       await p.waitForTimeout(450)
+      // Resizing after resume can replace the current animation at time zero.
+      await expect.poll(() => wave.evaluate(el => {
+        const animations = el.getAnimations()
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches)
+          return animations.length === 0
+        return animations.some(a => a.playState === 'running' && a.currentTime > 0)
+      })).toBe(true)
       await press(root.getByTitle('Пауза', { exact: true }))
       const preview = root.locator('.voice-preview')
       await preview.waitFor()
@@ -214,6 +222,17 @@ async function run(browser, width, origin) {
       await p.evaluate(() => window.closeTestAudio())
     }
     await box.waitFor()
+    // Playwright WebKit on Windows may ship without Web Audio. Keep testing
+    // attachments and the actual fallback there. Fail on other regressions.
+    const withoutAudio = process.platform === 'win32' && browser.browserType() === webkit &&
+      await p.evaluate(() => typeof AudioContext === 'undefined')
+    if (withoutAudio) {
+      await press(root.getByTitle('Записать голосовое', { exact: true }))
+      await root.getByText(/Микрофон недоступен/).waitFor()
+      assert.equal(await root.locator('canvas.wave').count(), 0)
+      await pass('recording unavailable without Web Audio')
+      console.warn('SKIP voice, voice+files and discard voice: Windows WebKit lacks AudioContext')
+    }
     for (const kind of [
       'uploading',
       'ready',
@@ -222,6 +241,7 @@ async function run(browser, width, origin) {
       'voice+files',
     ]) {
       const voice = kind.startsWith('voice')
+      if (voice && withoutAudio) continue
       const files =
         kind === 'voice'
           ? []
@@ -386,6 +406,7 @@ async function run(browser, width, origin) {
     )
     await pass('disconnect, retry, HTTP 429')
 
+    if (withoutAudio) return
     // Discard only the recording. Do not drop the quoted message or image.
     const noSend = state.attempts.length
     await press(root.locator('article.mine .meta > button').last())
