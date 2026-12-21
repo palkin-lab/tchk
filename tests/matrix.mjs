@@ -122,6 +122,15 @@ try {
       await p.goto(
         'http://127.0.0.1:' + vite.httpServer.address().port + '/chat/',
       )
+      await p.locator('select').waitFor()
+      assert.equal(await p.locator('input[type=url]').count(), 0)
+      servers = []
+      await p.reload()
+      await p.locator('input[type=url]').fill(first)
+      await next.click()
+      await password.waitFor()
+      servers = [first]
+      await p.reload()
       a.mode = 'sso'
       await next.click()
       await p.getByText(/не предлагает вход/).waitFor()

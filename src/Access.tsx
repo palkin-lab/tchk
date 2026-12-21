@@ -84,6 +84,7 @@ export function Access({
   async function exit(c: Client) {
     if (!c.transport) {
       reset()
+      if (!servers) fail(tr('configMissing'))
       return
     }
     const clearing = forget(c)
@@ -148,15 +149,10 @@ export function Access({
         const session = readSession(choices)
         setAddress(session?.server || choices[0] || '')
         if (session) await connect(session, signal)
-        else if (!choices.length) demo()
         else wait('')
       } catch {
         if (!signal.aborted) {
           setServers(undefined)
-          if (!sessionStorage.getItem(sessionKey)) {
-            demo()
-            return
-          }
           wait('')
           fail(tr('configMissing'))
         }
@@ -245,7 +241,7 @@ export function Access({
           <Button onClick={() => void exit(client)}>{tr('signOutMatrix')}</Button>
         </Screen>
       )
-    return children(client, servers ? () => void exit(client) : undefined)
+    return children(client, !portable ? () => void exit(client) : undefined)
   }
   return (
     <Screen>

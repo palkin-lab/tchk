@@ -277,7 +277,7 @@
   "expiredSession": "La sesión ha caducado. Vuelve a iniciar sesión.",
   "checkingAccount": "Comprobando la cuenta…",
   "loadingRooms": "Cargando salas…",
-  "configMissing": "Configuración del servidor no disponible. Tu sesión sigue guardada en esta pestaña.",
+  "configMissing": "Configuración del servidor no disponible.",
   "chooseServer": "Elige un servidor disponible.",
   "checkingServer": "Comprobando el servidor…",
   "signingIn": "Iniciando sesión…",

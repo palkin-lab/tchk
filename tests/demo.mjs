@@ -10,7 +10,7 @@ const server = await preview({
 const origin = 'http://127.0.0.1:' + server.httpServer.address().port
 const allow = new Set([
   '/chat/',
-  ...readdirSync('dist', { recursive: true }).map((path) => '/chat/' + path),
+  ...readdirSync('dist', { recursive: true }).map((path) => '/chat/' + path.replaceAll('\\', '/')),
 ])
 try {
   for (const engine of [chromium, webkit]) {
@@ -57,6 +57,9 @@ try {
           return route.abort()
         })
         await p.goto(origin + '/chat/')
+        await p.locator('input[type=url]').waitFor()
+        assert.equal(await p.locator('.workspace').count(), 0)
+        await p.getByRole('button', { name: 'Открыть демо', exact: true }).click()
         await p.locator('.workspace').waitFor()
         await p.evaluate(() => document.fonts.ready)
         await p.waitForTimeout(300)
@@ -131,6 +134,7 @@ try {
           await p.keyboard.press('Escape')
         }
         await p.reload()
+        await p.getByRole('button', { name: 'Открыть демо', exact: true }).click()
         await developer.locator('textarea').waitFor()
         assert.equal(
           await developer.locator('textarea').inputValue(),
@@ -147,11 +151,32 @@ try {
             p.waitForEvent('load'),
             p.getByRole('button', { name: 'Подтвердить' }).click(),
           ])
+          await p.getByRole('button', { name: 'Открыть демо', exact: true }).click()
           await expect(developer.locator('textarea')).toHaveValue('', { timeout: 12000 })
         }
         assert.deepEqual(errors, [])
         assert.deepEqual(requests, [])
         await ctx.close()
+      }
+      // A broken server policy must not open the workspace or allow arbitrary login.
+      {
+        const page = await browser.newPage({ locale: 'es-ES', serviceWorkers: 'block' })
+        page.setDefaultTimeout(7000)
+        const config = '**/chat/servers.json'
+        await page.route(config, r => r.fulfill({ status: 503, body: '' }))
+        await page.goto(origin + '/chat/')
+        const demo = page.getByRole('button', { name: 'Abrir demo' })
+        await demo.waitFor()
+        assert.equal(await page.title(), 'DOT')
+        assert.equal(await page.locator('form, .workspace').count(), 0)
+        await page.unroute(config)
+        await page.getByRole('button', { name: 'Reintentar' }).click()
+        await page.locator('input[type=url]').waitFor()
+        await page.getByRole('heading', { name: 'Servidor de Matrix' }).waitFor()
+        await demo.click()
+        await page.locator('.workspace').waitFor()
+        await page.close()
+        console.log(engine.name(), 'Spanish welcome, config retry and explicit demo OK')
       }
       if (engine === chromium) {
         const ctx = await browser.newContext({locale:'ru-RU'})
@@ -175,6 +200,9 @@ try {
           localStorage.setItem('tchk-demo:visitor:active', '"removed"')
         })
         await p.goto(origin + '/chat/')
+        await p.locator('input[type=url]').waitFor()
+        assert.equal(await p.locator('.workspace').count(), 0)
+        await p.getByRole('button', { name: 'Открыть демо', exact: true }).click()
         await p.locator('.workspace').waitFor()
         assert.equal(await p.locator('.chat:visible').count(), 2)
         await p.waitForFunction(() => !!navigator.serviceWorker.controller)
@@ -183,6 +211,7 @@ try {
         await p.locator('.language-options [data-language=en]').click()
         await ctx.setOffline(true)
         await p.reload()
+        await p.getByRole('button', { name: 'Open demo', exact: true }).click()
         await p.locator('.workspace').waitFor()
         assert.equal(await p.title(), 'DOT')
         const installName = await p.locator('link[rel="manifest"]').evaluate(async (link) => {

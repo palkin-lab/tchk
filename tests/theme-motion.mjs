@@ -25,6 +25,7 @@ try {
         const errors = []
         p.on('pageerror', (err) => errors.push(err.message))
         await p.goto('http://127.0.0.1:' + server.httpServer.address().port + '/chat/')
+        await p.getByRole('button', { name: 'Открыть демо', exact: true }).click()
         await p.locator('.workspace').waitFor()
         if (phone) {
           await p.getByRole('link', { name: 'Настройки' }).tap()

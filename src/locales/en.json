@@ -277,7 +277,7 @@
   "expiredSession": "Session expired. Sign in again.",
   "checkingAccount": "Checking account…",
   "loadingRooms": "Loading rooms…",
-  "configMissing": "Server settings unavailable. Your session is saved in this tab.",
+  "configMissing": "Server settings unavailable.",
   "chooseServer": "Select an available server.",
   "checkingServer": "Checking server…",
   "signingIn": "Signing in…",

@@ -96,13 +96,13 @@ npm run build
 npm run preview
 ```
 
-Open the URL ending in `/chat/` printed by the terminal.
+Open the URL ending in `/chat/` printed by the terminal. Choose **Open demo** or enter a Matrix homeserver.
 
 Switch the interface language in **Settings → Appearance → Language**. Messages stay in their original language.
 
 ## Connect your agents
 
-Choose **Settings → Connect Matrix** and sign in to a trusted homeserver with your password. DOT opens your existing rooms. You’ll need to connect agents to those rooms separately.
+Select a trusted homeserver on the welcome screen and sign in with your password. From the demo, use **Settings → Connect Matrix** to return to that screen. DOT opens your existing rooms. You’ll need to connect agents to those rooms separately.
 
 > **Preview release.** DOT blocks encrypted rooms because it doesn’t support end-to-end encryption yet. Use test data. On shared devices, sign out of Matrix in Settings to clear cached media.
 

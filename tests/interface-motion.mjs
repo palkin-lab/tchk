@@ -23,6 +23,7 @@ try {
         const errors = []
         page.on('pageerror', (e) => errors.push(e.message))
         await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/chat/')
+        await page.getByRole('button', { name: 'Открыть демо', exact: true }).click()
         await page.locator('.workspace').waitFor()
         if (mobile)
           await page

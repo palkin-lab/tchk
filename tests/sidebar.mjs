@@ -16,6 +16,7 @@ try {
         p.setDefaultTimeout(7000)
         await p.addInitScript(value => localStorage.setItem('tchk.interface.timeFormat', value), format)
         await p.goto(url)
+        await p.getByRole('button', { name: 'Открыть демо', exact: true }).click()
         const list = p.locator('.contacts')
         await list.waitFor()
         await p.evaluate(() => document.fonts.ready)

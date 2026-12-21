@@ -69,6 +69,7 @@ try {
           .first()
         try {
           await p.goto(url)
+          await p.getByRole('button', { name: 'Open demo', exact: true }).click()
           await p.locator('.workspace').waitFor()
           await checkInstallName('en', 'DOT')
           await click(row)
@@ -149,6 +150,7 @@ try {
             'Сегодня',
           )
           await p.reload()
+          await p.getByRole('button', { name: 'Открыть демо', exact: true }).click()
           await input.waitFor()
           assert.equal(await input.inputValue(), 'Draft · Черновик')
           await checkInstallName('ru', 'ТЧК')
