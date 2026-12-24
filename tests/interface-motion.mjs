@@ -32,7 +32,7 @@ try {
             .first()
             .tap()
         const root = page.locator('.chat[data-pane=editor]')
-        const editor = root.locator('textarea')
+        const editor = root.locator('textarea:not([inert])')
         await editor.waitFor()
         await page.waitForTimeout(450)
         const track = root.locator('.draft-track')
@@ -86,7 +86,7 @@ try {
         await track.waitFor({ state: 'hidden' })
         await page.waitForFunction(
           () =>
-            document.querySelector('.chat[data-pane=editor] textarea').offsetHeight === 48,
+            document.querySelector('.chat[data-pane=editor] textarea:not([inert])').offsetHeight === 48,
         )
         console.log(engine.name(), mobile, 'draft OK')
         if (!mobile) {

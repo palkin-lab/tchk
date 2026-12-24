@@ -1,3 +1,6 @@
+import { positionPin } from './pin-position'
+import { useHistoryWindow } from './history-window'
+import { ScrollAnchor, WhenCollapsed } from './sidebar'
 import { onPhone } from './mobile-flight'
 import { clock } from './clock-format.ts'
 import { tr, ui } from './i18n.ts'
@@ -10,6 +13,10 @@ import { receiveMessages } from './incoming-motion'
 import { MessageMenu, useMessageMenu } from './MessageMenu'
 import type { DragHandle } from './fleet-drag'
 import { Rolling } from './MicroMotion'
+import type { MessageKey } from './i18n'
+import { quotaLabel, quotaReset } from './quota'
+import { QuotaSegments } from './QuotaSegments'
+import { LimitMeter } from '@/components/macos/activity-rings'
 import { AgentStatus } from './AgentStatus'
 import { useReplySwipe } from './reply-swipe'
 import { takeReply } from './reply-flight'
@@ -28,7 +35,7 @@ import { useFileDrop } from './file-drop'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { groupDays, formatDay } from './days'
 import { albums, batchKey, tileWidth } from './attachments'
-import { Panel } from './panels'
+import { Panel, ask } from './panels'
 import { Input } from '@/components/ui/input'
 import { SettingsRow } from '@/components/macos/settings-row'
 import { GroupedSection } from '@/components/macos/grouped-section'
@@ -40,7 +47,6 @@ import {
   Newspaper,
   GripVertical,
   PanelLeft,
-  Settings,
   Bot,
   Code2,
   PenTool,
@@ -75,21 +81,26 @@ const icons: Record<string, typeof Bot> = {
   paper: Newspaper,
 }
 export function Avatar({ r }: { r: Room }) {
-  const Icon = icons[r.icon || ''] || Bot
+  const Icon = r.icon && Object.hasOwn(icons, r.icon) ? icons[r.icon] : Bot
   return (
-    <div className={'avatar avatar-' + r.key} aria-hidden="true">
+    <div className={'avatar avatar-' + (r.role || r.key) + (r.profile.primary ? ' avatar-primary' : '')} aria-hidden="true">
       <Icon />
     </div>
   )
 }
 export { clock } from "./clock-format.ts"
+const stages = new Map<string, MessageKey>([["Пишет ответ…","writing"],["Ищет в интернете…","searchingWeb"],["Вносит изменения…","editing"],["Создаёт изображение…","generatingImage"],["Смотрит изображение…","viewingImage"],["Ждёт завершения команды…","waitingCommand"],["Собирает проект…","building"],["Запускает тесты…","testing"],["Выполняет команду…","runningCommand"],["Использует инструмент…","usingTool"],["Проверяет сборку…","checkingBuild"]])
+function stageLabel(value?: string) {
+  const key = value && stages.get(value)
+  return key ? tr(key) : value
+}
 export function activity(r: Room, c: Client) {
   if (!c.online || r === c.saved || r.readOnly || r.locked) return ''
   return (
-    r.status.stage ||
-    (r.status.busy
+    stageLabel(r.status.stage) ||
+    (r.status.busy || (r.agentTypingUntil > Date.now() && r.status.alive !== false)
       ? tr('working')
-      : r.typing > Date.now()
+      : r.typing > Date.now() && !r.agentTypingUntil
         ? tr('typing')
         : '')
   )
@@ -103,19 +114,25 @@ function status(r: Room, c: Client) {
     ? tr('sampleChat')
     : r.locked
       ? tr('encrypted')
-      : 'Matrix'
+      : activity(r, c) ||
+        (r.status.alive === false
+          ? tr('stopped')
+          : r.status.alive === true
+            ? tr('online')
+            : r.profile.statusKey && r.joined
+              ? tr('statusUnknown')
+              : '')
 }
 type Props = {
+  hideQuota: boolean
   dayLabels: Map<string, string>
   r: Room
   c: Client
   active: boolean
   visible: boolean
   exiting?: ExitBox
-  sidebarVisible: boolean
   fleetGeometry: string
   sidebarButton?: () => void
-  settingsButton?: () => void
   back: () => void
   multi: boolean
   enlarged: boolean
@@ -130,6 +147,7 @@ type Props = {
 }
 type Anchor = { id: string; offset: number }
 export function Chat({
+  hideQuota,
   dayLabels,
   r,
   c,
@@ -137,10 +155,8 @@ export function Chat({
   visible,
   exiting,
   back,
-  sidebarVisible,
   fleetGeometry,
   sidebarButton,
-  settingsButton,
   multi,
   enlarged,
   focus,
@@ -159,7 +175,7 @@ export function Chat({
     topBar = useRef<HTMLDivElement>(null),
     dock = useRef<HTMLDivElement>(null),
     findBox = useRef<HTMLInputElement>(null)
-  const [quote, select] = useState(c.storage.getItem(key + 'quote') || '')
+  const selectReply = useRef<((id: string) => void) | null>(null)
   const messageMenu = useMessageMenu(visible)
   const menu = messageMenu.anchor?.event
   const [info, details] = useState(false),
@@ -194,9 +210,25 @@ export function Chat({
   const last = all.at(-1)
   const [center, centerOn] = useState('')
   const pivot = center ? all.findIndex((e) => e.event_id === center) : -1
-  const begin =
+  // Tiles initially need only the tail. Keep Matrix history and search intact,
+  // and expand once per view, before reaching the top of the rendered tail.
+  const [expanded, expand] = useState(() => !!c.storage.getItem(key + 'at'))
+  useLayoutEffect(() => {
+    if (search || center || jump || away) expand(true)
+  }, [search, center, jump, away])
+  const pageStart =
     pivot < 0 ? Math.max(0, all.length - 120) : Math.max(0, pivot - 60)
-  const items = visible || exiting ? all.slice(begin, begin + 120) : []
+  const page = visible || exiting ? all.slice(pageStart, pageStart + 120) : []
+  const grouped = albums(page, c.uid, c.legacyBatch)
+  let skip = multi && !expanded && !center && !search && !jump
+    ? Math.max(0, page.length - 12) : 0
+  // Never cut an album in half.
+  if (skip) {
+    const first = grouped.get(page[skip].event_id)?.[0]
+    if (first) skip = Math.max(0, page.indexOf(first))
+  }
+  const begin = pageStart + skip
+  const items = skip ? page.slice(skip) : page
   // Pending text is local to this view. Never persist it as a Matrix event,
   // mark it read or include it in history/search before the acknowledgement.
   const [draft, setDraft] = useState<Ev>()
@@ -220,7 +252,6 @@ export function Chat({
     visible &&
     !center &&
     !items.some((e) => txnOf(e) === draft.event_id)
-  const grouped = albums(items, c.uid)
   const selectedPhoto = messageMenu.anchor?.photo
   const photos = menu
     ? (grouped.get(menu.event_id) || [menu]).filter(
@@ -248,6 +279,10 @@ export function Chat({
   const index = hits.findIndex((e) => e.event_id === match)
   const unavailable = r.locked || (!r.joined && (r !== c.saved || !!r.id))
   const id = r.pins[pin % r.pins.length]
+  const { heights, clearWindow } = useHistoryWindow(
+    pane, multi && visible && !onPhone() && !unavailable && items.length > 24,
+    items[0]?.event_id, last?.event_id, zoom / 100, () => insets.current.top,
+  )
   const messagePulse = useRef<Animation | null>(null)
   function messageNode(id: string) {
     return pane.current?.querySelector<HTMLElement>(
@@ -285,7 +320,7 @@ export function Chat({
       return toast.info(tr('waitForSend'))
     if (id) c.storage.setItem(key + 'quote', id)
     else c.storage.removeItem(key + 'quote')
-    select(id)
+    selectReply.current?.(id)
     if (id && swipe) {
       indicateMessage(id, 550)
       navigator.vibrate?.(12)
@@ -569,6 +604,18 @@ export function Chat({
         historyAnchor.current = anchor()
     })
   }
+  useLayoutEffect(() => {
+    const list = pane.current
+    if (!list || !skip || !visible) return
+    const ensureBuffer = () => {
+      if (list.clientHeight && list.scrollHeight <= 2 * list.clientHeight) expand(true)
+    }
+    ensureBuffer()
+    const observer = new ResizeObserver(ensureBuffer)
+    observer.observe(list)
+    if (list.firstElementChild) observer.observe(list.firstElementChild)
+    return () => observer.disconnect()
+  }, [!!skip, visible, unavailable])
   const firstId = items[0]?.event_id
   const previousLanguage = useRef(ui.language)
   const previousFirst = useRef(firstId)
@@ -598,6 +645,11 @@ export function Chat({
     const request = navigation.current
     while (!r.events.has(target) && r.token && !r.locked) {
       await older()
+      if (request !== navigation.current) return
+    }
+    if (messageNode(target)?.hasAttribute('data-placeholder')) {
+      clearWindow()
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       if (request !== navigation.current) return
     }
     if (!messageNode(target) && r.events.has(target)) {
@@ -661,10 +713,10 @@ export function Chat({
       loading(true)
       try {
         while (!cancelled) {
-          const found = r
-            .list()
-            .items.reverse()
-            .find((e) => body(e).toLowerCase().includes(term.toLowerCase()))
+          // list() returns a shared cache. Never reverse the actual timeline.
+          const found = r.list().items.findLast((e) =>
+            body(e).toLowerCase().includes(term.toLowerCase()),
+          )
           if (found && !cancelled) {
             if (navigation.current === searchStart) await locate(found.event_id)
             break
@@ -693,6 +745,9 @@ export function Chat({
       return () => clearTimeout(t)
     }
   }, [notice])
+  useLayoutEffect(() => {
+    if (visible && id && !unavailable && topBar.current) return positionPin(topBar.current)
+  }, [visible, id, unavailable, multi, hideQuota, !!r.status.limits?.length, r.pins.length, zoom, ui.language])
   // All feeds scroll behind the glass. The track stops at the dock.
   useLayoutEffect(() => {
     const list = pane.current,
@@ -740,14 +795,13 @@ export function Chat({
     list.addEventListener('tchk-demo:before-resize', snapshot)
     return () => list.removeEventListener('tchk-demo:before-resize', snapshot)
   }, [visible, unavailable])
-  // Preserve the reading anchor across the single desktop layout change.
-  useLayoutEffect(() => {
+  function restoreAnchor() {
     const list = pane.current
     if (!list || !visible || !restored.current || jumpFrame.current !== null)
       return
     if (follow.current) list.scrollTop = list.scrollHeight
     else if (reading.current) to(reading.current.id, reading.current.offset)
-  }, [sidebarVisible, fleetGeometry])
+  }
   // Keep the scrolling viewport in screen pixels. Scale only its contents.
   useLayoutEffect(() => {
     const list = pane.current
@@ -972,12 +1026,13 @@ export function Chat({
     }
   }
   async function save(e: Ev) {
-    if (!c.saved) return
+    if (!c.saved && (!c.canCreateSaved || !(await ask(tr('createAndSave'))))) return
+    const target = c.saved ?? await c.createSaved()
     const files = grouped.get(e.event_id) || [e]
     const id = crypto.randomUUID()
     for (const [index, file] of files.entries()) {
       const o = file.content
-      await c.send(c.saved, {
+      await c.send(target, {
         [batchKey]:
           files.length > 1 ? { id, index, size: files.length } : undefined,
         msgtype: o.url ? o.msgtype || 'm.image' : 'm.text',
@@ -1025,6 +1080,13 @@ export function Chat({
       )}
     </>
   )
+  const quotas = (r.status.limits ?? [])
+    .filter((q) => Number.isFinite(q.used))
+    .map((q) => ({
+      label: quotaLabel(q.minutes),
+      pct: q.used,
+    }))
+  const usage = quotas.map((q) => q.label + ' — ' + q.pct + '%').join(', ')
   const showInfo = () => details(true)
   return (
     <section
@@ -1047,6 +1109,7 @@ export function Chat({
       onPointerDown={focus}
       onFocus={focus}
     >
+      <ScrollAnchor geometry={fleetGeometry} restore={restoreAnchor} />
       {fileDrop.over && (
         <div className="file-target">
           <span>{tr('attachFiles')} {r.name}</span>
@@ -1077,23 +1140,26 @@ export function Chat({
               </button>
             )}
             {visible && sidebarButton && (
-              <Button
-                variant="ghost"
-                size="icon"
-                title={tr('showChats')}
-                aria-label={tr('showChats')}
-                onClick={sidebarButton}
-              >
-                <PanelLeft />
-              </Button>
+              <WhenCollapsed>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  title={tr('showChats')}
+                  aria-label={tr('showChats')}
+                  onClick={sidebarButton}
+                >
+                  <PanelLeft />
+                </Button>
+              </WhenCollapsed>
             )}
             <button
               className="agent-face"
-              title={tr('aboutChatPrefix') + r.name}
-              aria-label={tr('chatInfo') + r.name}
+              title={usage ? tr('usedPrefix') + usage : tr('aboutChatPrefix') + r.name}
+              aria-label={[tr('chatInfo') + r.name, usage].filter(Boolean).join(' · ')}
               onClick={showInfo}
             >
               <Avatar r={r} />
+              {!hideQuota && !!quotas.length && <QuotaSegments items={quotas} />}
             </button>
             <Button
               variant="ghost"
@@ -1107,9 +1173,30 @@ export function Chat({
                   <span className="model-tag">{modelDetail}</span>
                 )}
               </span>
-              <AgentStatus key={r.key} value={state} visible={visible} />
+              {state && <AgentStatus key={r.key} value={state} visible={visible} />}
             </Button>
           </div>
+          {!hideQuota && !!quotas.length && (
+            <button
+              className="quota-block surface"
+              title={tr('usedPrefix') + usage}
+              onClick={showInfo}
+            >
+              <span>{tr('used')}</span>
+              {quotas.map((q) => (
+                <span
+                  key={q.label}
+                  className={q.pct >= 90 ? 'text-destructive' : ''}
+                >
+                  {q.label}
+                  <b>{q.pct}%</b>
+                  <i>
+                    <i style={{ width: Math.min(100, q.pct) + '%' }} />
+                  </i>
+                </span>
+              ))}
+            </button>
+          )}
           <div className="chat-tools surface">
             {(visible || exiting) && toggleSize && (
               <Button
@@ -1120,16 +1207,6 @@ export function Chat({
                 onClick={toggleSize}
               >
                 <Focus />
-              </Button>
-            )}
-            {visible && settingsButton && (
-              <Button
-                variant="ghost"
-                size="icon"
-                title={tr('settings')}
-                onClick={settingsButton}
-              >
-                <Settings />
               </Button>
             )}
             <DropdownMenu modal={false}>
@@ -1302,8 +1379,19 @@ export function Chat({
                   const mine = e.sender === c.uid,
                     o = e.content,
                     ref = o['m.relates_to']?.['m.in_reply_to']?.event_id,
-                    origin = o[source],
-                    from = origin && c.rooms.find((x) => x.id === origin.room)
+                    origin = o[source] ?? (mine && r === c.saved && c.legacySource
+                      ? o[c.legacySource] : undefined),
+                    from = typeof origin?.event === 'string' &&
+                      c.rooms.find((x) => x.id === origin.room)
+                  const text = o.msgtype === 'm.text' && !o.url && !batch && !ref &&
+                    !origin && draft !== e && !rel.get(e.event_id)?.length
+                  const height = text && heights.get(e.event_id)
+                  if (height) return (
+                    <div className="entry" key={txnOf(e) || e.event_id} data-continued={continued || undefined}>
+                      <article data-id={e.event_id} data-window-text="" data-placeholder=""
+                        style={{ height }} />
+                    </div>
+                  )
                   const reactions = new Map<string, Ev[]>()
                   for (const a of rel.get(e.event_id) || [])
                     if (a.type === 'm.reaction') {
@@ -1318,6 +1406,7 @@ export function Chat({
                       data-continued={continued || undefined}
                     >
                       <article
+                        data-window-text={text ? '' : undefined}
                         inert={draft === e}
                         data-id={draft === e ? undefined : e.event_id}
                         className={
@@ -1342,7 +1431,7 @@ export function Chat({
                             undefined
                           }
                         >
-                          {!c.demo && !mine && !continued && (
+                          {!c.demo && !mine && !continued && (r.group || e.sender !== r.agentId) && (
                             <div className="mb-1 break-all text-xs font-medium text-muted-foreground">
                               {e.sender}
                             </div>
@@ -1528,9 +1617,9 @@ export function Chat({
                 fileReceiver={fileDrop.receiver}
                 c={c}
                 r={r}
-                quote={quote}
+                selectReply={selectReply}
                 hideQuote={!!draft}
-                showQuote={() => void locate(quote, 'contour').catch(err)}
+                showQuote={(quote) => void locate(quote, 'contour').catch(err)}
                 reply={answer}
                 beginAttachments={(files, field) => {
                   // Hide sync echoes even when an upload was already cached.
@@ -1699,7 +1788,7 @@ export function Chat({
               {photos.length ? tr('copyCaption') : tr('copy')}
             </Button>
           )}
-          {c.saved && r !== c.saved && (
+          {(c.saved || c.canCreateSaved) && r !== c.saved && (
             <Button
               role="menuitem"
               tabIndex={-1}
@@ -1734,11 +1823,44 @@ export function Chat({
       {info && (
         <Panel title={r.name} grouped close={() => details(false)}>
           <GroupedSection title={state}>
+            {r.agentId && (
+              <SettingsRow label="Matrix ID" hint={<span className="select-text break-all">{r.agentId}</span>} />
+            )}
+            {model && <SettingsRow label={tr('model')} value={r.status.model} />}
+            {effort && <SettingsRow label={tr('effort')} value={effort} />}
             <SettingsRow
               label={tr('mode')}
               value={c.demo ? tr('localDemo') : 'Matrix'}
             />
           </GroupedSection>
+          {!!(model || quotas.length || r.status.context != null) && (
+            <GroupedSection title={tr('usage')}>
+              <div className="grid gap-4 p-4">
+                {r.status.context != null ? (
+                  <LimitMeter label={tr('context')} pct={r.status.context} />
+                ) : (
+                  <span className="text-sm text-muted-foreground">
+                    {tr('noContext')}
+                  </span>
+                )}
+                {r.status.limits?.length ? (
+                  r.status.limits.map((q, i) => (
+                    <LimitMeter
+                      key={i}
+                      label={quotaLabel(q.minutes, true)}
+                      note={quotaReset(q.resetsAt)}
+                      index={i + 1}
+                      pct={q.used}
+                    />
+                  ))
+                ) : (
+                  <span className="text-sm text-muted-foreground">
+                    {tr('noLimits')}
+                  </span>
+                )}
+              </div>
+            </GroupedSection>
+          )}
           {!!r.pins.length && (
             <GroupedSection title={tr('pinnedMessages')}>
               {r.pins.map((p) => (

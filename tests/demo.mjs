@@ -79,10 +79,10 @@ try {
           await p.locator('aside .room').filter({ hasText: 'Редактор' }).first().tap()
         } else await p.locator('.panel-link').waitFor()
         const chat = p.locator('.chat[data-pane=editor]')
-        await chat.locator('textarea').waitFor()
+        await chat.locator('textarea:not([inert])').waitFor()
         const developer = p.locator('.chat[data-pane=developer]')
         if (!mobile) assert(await developer.isVisible())
-        await chat.locator('textarea').fill('Проверяю демо без сети')
+        await chat.locator('textarea:not([inert])').fill('Проверяю демо без сети')
         await chat
           .getByRole('button', { name: 'Отправить', exact: true })
           .click()
@@ -99,7 +99,7 @@ try {
           await chat.getByRole('button', { name: 'Все чаты' }).tap()
           await p.locator('aside .room').filter({ hasText: 'Разработчик' }).first().tap()
         }
-        await developer.locator('textarea').fill('Мой черновик')
+        await developer.locator('textarea:not([inert])').fill('Мой черновик')
         if (!mobile) {
           await developer.locator('.clip-island').click()
           const chooser = p.waitForEvent('filechooser')
@@ -127,7 +127,7 @@ try {
           const saved = await download
           assert.equal(saved.suggestedFilename(), 'example.txt')
           assert.equal(await saved.failure(), null)
-          await developer.locator('textarea').fill('Мой черновик')
+          await developer.locator('textarea:not([inert])').fill('Мой черновик')
           await p.locator('aside [title="Настройки"]').click()
           await p.getByText('О приложении', { exact: true }).first().click()
           await p.getByText('Автономное демо', { exact: true }).waitFor()
@@ -135,9 +135,9 @@ try {
         }
         await p.reload()
         await p.getByRole('button', { name: 'Открыть демо', exact: true }).click()
-        await developer.locator('textarea').waitFor()
+        await developer.locator('textarea:not([inert])').waitFor()
         assert.equal(
-          await developer.locator('textarea').inputValue(),
+          await developer.locator('textarea:not([inert])').inputValue(),
           'Мой черновик',
         )
         assert.equal(
@@ -152,7 +152,7 @@ try {
             p.getByRole('button', { name: 'Подтвердить' }).click(),
           ])
           await p.getByRole('button', { name: 'Открыть демо', exact: true }).click()
-          await expect(developer.locator('textarea')).toHaveValue('', { timeout: 12000 })
+          await expect(developer.locator('textarea:not([inert])')).toHaveValue('', { timeout: 12000 })
         }
         assert.deepEqual(errors, [])
         assert.deepEqual(requests, [])

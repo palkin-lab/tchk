@@ -190,7 +190,7 @@ async function run(browser, width, origin) {
         p.locator('aside .room').filter({ hasText: 'Эскизы' }).first(),
       )
     const root = p.locator('.chat:visible')
-    const box = root.locator('textarea')
+    const box = root.locator('textarea:not([inert])')
     const send = root.locator('.compose-field > .primary[data-ready=true]')
     const picker = root.locator('input[type=file]')
     const tray = root.locator('.file-tray')

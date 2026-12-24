@@ -1,3 +1,7 @@
+import { DeviceMemory } from './device-memory'
+import { toast } from 'sonner'
+import { monitorUpload } from './upload-progress'
+import { profileHash, roomProfile, type RoomProfile, type WorkspaceConfig } from './room-profile'
 import { tr } from './i18n.ts'
 import { api, Transport } from './server'
 const enc = encodeURIComponent
@@ -40,11 +44,10 @@ export class Room {
   key: string
   private roomName: string
   get name() {
-    // Only built-in demo labels follow the interface language.
-    if (this.id === 'demo-saved') return tr('savedRoom')
-    if (this.id === 'demo-alerting') return tr('monitoring')
-    if (this.id === 'demo-news') return tr('news')
-    return this.roomName
+    if (this.role === 'saved') return tr('savedRoom')
+    if (this.role === 'alerting') return tr('monitoring')
+    if (this.role === 'news') return tr('news')
+    return this.profile.label || this.roomName
   }
   set name(value: string) {
     this.roomName = value
@@ -55,6 +58,7 @@ export class Room {
   locked = false
   pins: string[] = []
   typing = 0
+  agentTypingUntil = 0
   unread = 0
   readThrough?: string
   notificationThrough?: string
@@ -66,18 +70,42 @@ export class Room {
   sending = new Set<string>()
   deleted = new Set<string>()
   status: Status = {}
-  icon?: string
-  readonly readOnly: boolean
+  agentId?: string
+  group = false
+  // Match the actual event sender, never a room name, alias or message body.
+  async identifyAgent(events: Ev[], session: Transport['session']) {
+    if (!this.profile.agentHash || this.agentId || this.role) return
+    const senders = new Set(events.map(e => e?.sender))
+    for (const sender of senders) {
+      if (typeof sender !== 'string' || sender === session.user_id) continue
+      const digest = await profileHash(session.server, session.user_id, this.id, sender)
+      if (digest === this.profile.agentHash) {
+        this.agentId = sender
+        break
+      }
+    }
+  }
+  private readonly sampleIcon?: string
+  get role() { return this.profile.role }
+  get readOnly() { return this.role === 'alerting' || this.role === 'news' }
+  get icon() {
+    if (this.role === 'saved') return 'bookmark'
+    if (this.role === 'news') return 'paper'
+    if (this.role === 'alerting') return 'bell'
+    return this.profile.icon || this.sampleIcon
+  }
   get path() {
     return api + '/rooms/' + enc(this.id)
   }
-  constructor(sample: Omit<Sample, 'conversation'>, id?: string) {
+  constructor(sample: Omit<Sample, 'conversation'>, id?: string,
+    readonly profile: RoomProfile = {}) {
     this.key = sample.key
     this.roomName = sample.name
-    this.icon = sample.icon
+    this.sampleIcon = sample.icon
     this.id = id || 'demo-' + sample.key
     this.joined = true
-    this.readOnly = sample.kind === 'feed'
+    if (!id && (sample.key === 'saved' || sample.key === 'alerting' || sample.key === 'news'))
+      profile.role = sample.key
   }
   ingest(batch: Ev[], mode: 'initial' | 'history' | 'live' = 'initial') {
     if (batch.length) this.cache = undefined
@@ -158,24 +186,29 @@ export class Room {
 export const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export class Client {
+  pairing = false
   rooms: Room[] = []
   get saved() {
-    return this.rooms.find((r) => r.key === 'saved')
+    return this.rooms.find((r) => r.role === 'saved')
   }
   get alerting() {
-    return this.rooms.find((r) => r.key === 'alerting')
+    return this.rooms.find((r) => r.role === 'alerting')
   }
   get news() {
-    return this.rooms.find((r) => r.key === 'news')
+    return this.rooms.find((r) => r.role === 'news')
   }
+  get webPush() { return this.workspace?.webPush }
+  get legacyBatch() { return this.workspace?.legacyBatch }
+  get legacySource() { return this.workspace?.legacySource }
   get demo() {
     return !this.transport
   }
   get uid() {
     return this.transport?.session.user_id ?? 'visitor'
   }
+  readonly memory?: DeviceMemory
   get storage() {
-    return this.demo ? localStorage : sessionStorage
+    return this.memory ?? localStorage
   }
   get prefix() {
     return this.transport
@@ -189,8 +222,80 @@ export class Client {
   online = true
   pending = 0
   change = () => {}
-  constructor(readonly transport?: Transport) {
-    if (transport) return
+  onAgentActivity?: () => void
+  private typingTimer = 0
+  // An empty sync or an unchanged status response will not redraw the app.
+  // Keep a single deadline for the whole client, including a six-chat panel.
+  private scheduleTypingExpiry() {
+    clearTimeout(this.typingTimer)
+    if (this.transport?.abort.signal.aborted) return
+    const now = Date.now()
+    let next = Infinity
+    for (const room of this.rooms) {
+      if (room.typing && room.typing <= now) {
+        room.typing = room.agentTypingUntil = 0
+      } else if (room.typing) next = Math.min(next, room.typing)
+    }
+    if (Number.isFinite(next)) this.typingTimer = window.setTimeout(() => {
+      this.scheduleTypingExpiry()
+      this.change()
+    }, next - now)
+  }
+  notify?: (room: Room, event: Ev) => void
+  dismiss?: (room: Room) => void
+  private savedId = ''
+  private pendingSavedId = ''
+  private get savedEvent() {
+    const event = this.workspace?.savedEvent
+    return typeof event === 'string' && /^[a-z0-9_.-]{1,128}$/i.test(event) ? event : ''
+  }
+  get canCreateSaved() {
+    return !!this.savedEvent && !this.savedId && this.rooms.some(r => r.profile.primary)
+  }
+  // Only called after explicit confirmation. Recheck account
+  // data under a lock so another tab cannot create a duplicate.
+  async createSaved() {
+    if (this.saved) return this.saved
+    if (!this.canCreateSaved) throw Error(tr('unavailableRoom'))
+    return navigator.locks.request('saved:' + this.prefix, async () => {
+      if (this.saved) return this.saved
+      const path = api + '/user/' + enc(this.uid) + '/account_data/' + this.savedEvent
+      const data = await this.request(path).catch(e => {
+        if (e.status !== 404 || e.code !== 'M_NOT_FOUND') throw e
+        return null
+      })
+      if (data) throw Error(tr('unavailableRoom'))
+      if (!this.pendingSavedId) {
+        const created = await this.request(api + '/createRoom', 'POST', {
+          name: tr('savedRoom'), preset: 'private_chat', visibility: 'private',
+          creation_content: { 'm.federate': false },
+          initial_state: [{ type: 'm.room.history_visibility', state_key: '',
+            content: { history_visibility: 'joined' } }],
+        })
+        if (typeof created.room_id !== 'string' || !created.room_id.startsWith('!'))
+          throw Error(tr('unknownRoom'))
+        this.pendingSavedId = created.room_id
+      }
+      const id = this.pendingSavedId
+      await this.request(path, 'PUT', { id })
+      this.savedId = id
+      this.pendingSavedId = ''
+      let room = this.rooms.find(r => r.id === id)
+      if (!room) {
+        room = new Room({ key: enc(id), name: tr('savedRoom') }, id)
+        this.rooms.push(room)
+      }
+      room.profile.role = 'saved'
+      this.change()
+      return room
+    })
+  }
+  constructor(readonly transport?: Transport, private workspace?: WorkspaceConfig) {
+    if (transport) {
+      transport.abort.signal.addEventListener('abort', () => clearTimeout(this.typingTimer), { once: true })
+      this.memory = new DeviceMemory(this.prefix, () => toast.error(tr('deviceMemoryError')))
+      return
+    }
     this.rooms = samples.map((sample) => new Room(sample))
     const now = Date.now()
     samples.forEach(({ conversation }, i) => {
@@ -220,11 +325,12 @@ export class Client {
   }
   private since = ''
   async syncOnce() {
+    const savedEvent = this.savedEvent
     const params = new URLSearchParams({
       timeout: this.since ? '25000' : '0',
       filter: JSON.stringify({
         presence: { types: [] },
-        account_data: { types: [] },
+        account_data: { types: savedEvent ? [savedEvent] : [] },
         room: {
           timeline: { limit: 50 },
           state: {
@@ -236,7 +342,7 @@ export class Client {
               'm.room.create',
             ],
           },
-          ephemeral: { types: ['m.typing'] },
+          ephemeral: { types: ['m.typing', 'm.receipt'] },
           account_data: { types: [] },
         },
       }),
@@ -244,9 +350,20 @@ export class Client {
     if (this.since) params.set('since', this.since)
     const res = await this.request(api + '/sync?' + params)
     if (!res.next_batch) throw Error(tr('roomListFailed'))
+    const personal = savedEvent && res.account_data?.events?.find((e: Ev) => e.type === savedEvent)
+    if (personal) {
+      const id = personal.content?.id
+      this.savedId = typeof id === 'string' && id.startsWith('!') ? id : ''
+    }
     const left = new Set(Object.keys(res.rooms?.leave || {}))
     if (left.size) this.rooms = this.rooms.filter((r) => !left.has(r.id))
-    for (const [id, j] of Object.entries<Content>(res.rooms?.join || {})) {
+    const joined = Object.entries<Content>(res.rooms?.join || {})
+    const known = new Set(this.rooms.map(r => r.id))
+    const profiles = new Map(await Promise.all(
+      joined.filter(([id]) => id.startsWith('!') && !known.has(id)).map(async ([id]) =>
+        [id, await roomProfile(this.workspace, this.transport!.session.server, this.uid, id)] as const),
+    ))
+    for (const [id, j] of joined) {
       if (!id.startsWith('!')) continue
       const t = j.timeline || {}
       const events: Ev[] = Array.isArray(t.events) ? t.events : []
@@ -261,10 +378,14 @@ export class Client {
         const heroes = (j.summary?.['m.heroes'] || []).filter(
           (h: any) => typeof h === 'string' && h !== this.uid,
         )
-        room = new Room({ key: enc(id), name: heroes.join(', ') || id }, id)
+        room = new Room({ key: enc(id), name: heroes.join(', ') || id }, id, profiles.get(id))
         this.rooms.push(room)
       }
       const r = room
+      const joinedCount = j.summary?.['m.joined_member_count']
+      if (Number.isInteger(joinedCount)) r.group = joinedCount > 2
+      if (r.profile.agentHash && !r.agentId)
+        await r.identifyAgent(events, this.transport!.session)
       for (const e of state) {
         if (e.type === 'm.room.name' && typeof e.content?.name === 'string')
           r.name = e.content.name.trim() || id
@@ -278,14 +399,37 @@ export class Client {
       if (t.limited && r.events.size && r.token && r.token !== t.prev_batch)
         r.gaps.push(r.token)
       if (fresh || t.limited) r.token = t.prev_batch
+      const incoming = this.notify && !fresh && !t.limited
+        ? events.findLast(e => e.type === msg && e.sender !== this.uid &&
+            !r.events.has(e.event_id) && e.content?.['m.relates_to']?.rel_type !== 'm.replace')
+        : undefined
+      const unreadBefore = r.unread
       r.ingest(j.state?.events || [])
       r.ingest(events, !fresh && !t.limited ? 'live' : 'initial')
       r.ingest(j.state_after?.events || [])
       for (const e of j.ephemeral?.events || []) {
-        if (e.type === 'm.typing')
-          r.typing = e.content?.user_ids?.some((u: string) => u !== this.uid)
-            ? Date.now() + 35000
-            : 0
+        if (e.type === 'm.typing' && Array.isArray(e.content?.user_ids)) {
+          const senders: string[] = e.content.user_ids.filter(
+            (id: unknown) => typeof id === 'string' && id !== this.uid,
+          )
+          const now = Date.now()
+          const wasActive = r.agentTypingUntil > now
+          r.typing = senders.length ? now + 35000 : 0
+          // The bridge sends m.typing while a request is pending. Verify
+          // its sender separately, without granting message permissions.
+          let active = false
+          if (r.profile.statusKey && r.profile.agentHash && !r.role && !r.locked) {
+            if (r.agentId) active = senders.includes(r.agentId)
+            else for (const id of senders.slice(0, 8)) {
+              if (await profileHash(this.transport!.session.server, this.uid, r.id, id) === r.profile.agentHash) {
+                active = true
+                break
+              }
+            }
+          }
+          r.agentTypingUntil = active ? r.typing : 0
+          if (wasActive !== active) this.onAgentActivity?.()
+        }
       }
       const count = j.unread_notifications?.notification_count
       if (typeof count === 'number')
@@ -293,15 +437,65 @@ export class Client {
           r.readThrough && r.list().items.at(-1)?.event_id === r.readThrough
             ? 0
             : count
+      // A different device may have read the latest message while sync was in flight.
+      if (r.unread) {
+        const latest = r.list().items.at(-1)?.event_id
+        for (const e of j.ephemeral?.events || []) {
+          if (!latest || e.type !== 'm.receipt') continue
+          const data = e.content?.[latest]
+          for (const kind of ['m.read', 'm.read.private']) {
+            const receipt = data?.[kind]?.[this.uid]
+            if (receipt && (receipt.thread_id == null || receipt.thread_id === 'main')) {
+              r.readThrough = latest
+              r.unread = 0
+            }
+          }
+        }
+      }
+      if (unreadBefore && !r.unread) this.dismiss?.(r)
+      if (incoming && r.unread && !r.locked) this.notify?.(r, incoming)
+    }
+    if (savedEvent) {
+      for (const r of this.rooms) {
+        if (r.role === 'saved' && r.id !== this.savedId) r.profile.role = undefined
+        if (r.id === this.savedId && !r.readOnly) r.profile.role = 'saved'
+      }
     }
     const refresh =
+      !!personal ||
       !this.online ||
       !this.since ||
       left.size ||
       Object.keys(res.rooms?.join || {}).length
     this.since = res.next_batch
     this.online = true
-    if (refresh) this.change()
+    if (refresh) {
+      this.scheduleTypingExpiry()
+      this.change()
+    }
+  }
+  // Only wake a pending backoff. Never start a second poll or replay a send.
+  private wake?: () => void
+  private retryAfter(ms: number, signal: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      const foreground = () => { if (!document.hidden) finish() }
+      const finish = () => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', finish)
+        window.removeEventListener('online', finish)
+        window.removeEventListener('pageshow', foreground)
+        document.removeEventListener('visibilitychange', foreground)
+        this.wake = undefined
+        resolve()
+      }
+      const timer = setTimeout(finish, ms)
+      this.wake = finish
+      signal.addEventListener('abort', finish)
+      window.addEventListener('online', finish)
+      window.addEventListener('pageshow', foreground)
+      document.addEventListener('visibilitychange', foreground)
+      if (signal.aborted) finish()
+    })
   }
   async follow() {
     const signal = this.transport!.abort.signal
@@ -315,7 +509,7 @@ export class Client {
         if (signal.aborted) return
         this.online = false
         this.change()
-        await delay(retry)
+        await this.retryAfter(retry, signal)
         retry = Math.min(retry * 2, 15000)
       }
     }
@@ -332,6 +526,12 @@ export class Client {
       this.change()
       throw Error(tr('encryptedRoom'))
     }
+    if (r === this.saved) {
+      const members = state.filter((e: Ev) => e.type === 'm.room.member' &&
+        ['join', 'invite'].includes(e.content?.membership))
+      if (members.length !== 1 || members[0].state_key !== this.uid ||
+          members[0].content.membership !== 'join') throw Error(tr('unavailableRoom'))
+    }
   }
   async older(r: Room, beforeInsert?: () => void) {
     if (!r.token || this.demo) return
@@ -343,6 +543,8 @@ export class Client {
         )
         const overlap =
           r.gaps.length && res.chunk.some((e: Ev) => r.events.has(e.event_id))
+        if (r.profile.agentHash && !r.agentId)
+          await r.identifyAgent(res.chunk, this.transport!.session)
         if (res.chunk.length) beforeInsert?.()
         r.ingest(res.chunk, 'history')
         if (t === r.token)
@@ -354,6 +556,7 @@ export class Client {
     return r.loading
   }
   async send(r: Room, c: Content, type = msg, txn = crypto.randomUUID()) {
+    this.wake?.()
     // A failed background poll does not imply that the room is unreachable.
     // check() always verifies live room state before the PUT.
     this.pending++
@@ -435,6 +638,7 @@ export class Client {
     // Clear only what the user has seen. A late POST must never clear newer mail.
     r.readThrough = id
     r.unread = 0
+    this.dismiss?.(r)
     this.change()
     if (this.demo) return
     for (let attempt = 0; !this.disposed && r.readThrough === id; attempt++) {
@@ -493,19 +697,29 @@ export class Client {
       progress(file.size)
       return URL.createObjectURL(file)
     }
-    const result = await this.request(
-      '/_matrix/media/v3/upload?filename=' + enc(file.name),
-      'POST',
-      file,
-      false,
-      cancel,
-    )
-    if (
-      typeof result.content_uri !== 'string' ||
-      !result.content_uri.startsWith('mxc://')
-    )
-      throw Error(tr('uploadUnconfirmed'))
-    progress(file.size)
-    return result.content_uri as string
+    const progressId = this.workspace?.uploadProgress === true && file.size > 0
+      ? crypto.randomUUID().replaceAll('-', '') : ''
+    const stop = progressId && this.transport
+      ? monitorUpload(this.transport.session.server, progressId, file.size, cancel, progress)
+      : undefined
+    try {
+      const result = await this.request(
+        '/_matrix/media/v3/upload?filename=' + enc(file.name) +
+          (progressId ? '&X-Progress-ID=' + progressId : ''),
+        'POST',
+        file,
+        false,
+        cancel,
+      )
+      cancel.throwIfAborted()
+      if (
+        typeof result.content_uri !== 'string' ||
+        !/^mxc:\/\/[^/\s]+\/[^/\s?#]+$/.test(result.content_uri)
+      )
+        throw Error(tr('uploadUnconfirmed'))
+      return result.content_uri as string
+    } finally {
+      stop?.()
+    }
   }
 }

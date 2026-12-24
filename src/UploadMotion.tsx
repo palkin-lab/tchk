@@ -76,7 +76,7 @@ export function UploadBadge({
       type="button"
       className="draft-remove upload-badge"
       data-state={status}
-      data-pending={(loading && !upload?.value) || undefined}
+      data-pending={(loading && (!upload?.value || upload.confirming)) || undefined}
       disabled={!remove}
       onMouseDown={(e) => e.preventDefault()}
       onClick={remove}

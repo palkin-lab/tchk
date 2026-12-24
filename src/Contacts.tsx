@@ -2,7 +2,9 @@ import { tr } from './i18n.ts'
 import { useRecentMotion } from './recent-motion'
 import { AgentStatus } from './AgentStatus'
 import { useRef, useState } from 'react'
-import { GripVertical, Pin, PinOff, PanelsTopLeft } from 'lucide-react'
+import { ask } from './panels'
+import { err } from './content'
+import { Bookmark, GripVertical, Pin, PinOff, PanelsTopLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { UnreadCount } from './MicroMotion'
 import { Separator } from '@/components/ui/separator'
@@ -39,6 +41,18 @@ export function Contacts({
   showPanel,
   edit,
 }: Props) {
+  const [creating, setCreating] = useState(false)
+  async function createSaved() {
+    if (creating || !(await ask(tr('createSaved')))) return
+    setCreating(true)
+    try {
+      open(await c.createSaved())
+    } catch (e) {
+      err(e)
+    } finally {
+      setCreating(false)
+    }
+  }
   const agents = c.rooms.filter((r) => r !== c.saved && !r.readOnly)
   const [pins, setPins] = useState<string[]>(() => {
     try {
@@ -264,6 +278,17 @@ export function Contacts({
   return (
     <nav ref={list} className="contacts" aria-label={tr('chats')}>
       {c.saved && row(c.saved)}
+      {c.canCreateSaved && (
+        <div className="contact">
+          <Button variant="ghost" className="room" disabled={creating} onClick={createSaved}>
+            <div className="avatar avatar-saved" aria-hidden="true"><Bookmark /></div>
+            <span className="grow">
+              <span className="name"><strong>{tr('savedRoom')}</strong></span>
+              <span className="name"><small>{tr('privateNotes')}</small></span>
+            </span>
+          </Button>
+        </div>
+      )}
       {panelVisible && (
         <div className={'contact ' + (multi && !narrow ? 'selected' : '')}>
           <Button

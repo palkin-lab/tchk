@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { type Client, type Content } from './matrix'
 import { Panel } from './panels'
 import { Button } from '@/components/ui/button'
+import { movCopy } from './mov'
 import { cachedMedia } from './media-cache'
 
 import { downloadLink, ios, shareable } from './file-download'
@@ -57,12 +58,75 @@ export function VideoItem({
   const filename = name.replace(/[/\\]/g, '_')
   const mov =
     /[.]mov$/i.test(filename) || o.info?.mimetype === 'video/quicktime'
-  const [shareFile, setShareFile] = useState<File>()
+  const compatible = ios && !c.demo && mov
+  const [mode, setMode] = useState<'remux' | 'avc' | 'original'>('remux')
+  const [preparing, prepare] = useState(false)
+  const [choices, setChoices] = useState<{ original: File; copy?: File }>()
+  const { original: shareFile, copy } = choices ?? {}
+  const input = useRef<{
+    client: Client
+    url: string
+    blob: Blob
+    copy?: Blob
+  } | null>(null)
+  const originalBlob =
+    input.current?.client === c && input.current.url === o.url
+      ? input.current.blob
+      : undefined
   const playback = useRef<Blob | undefined>(undefined)
   function decoderFailed() {
-    fail('codec')
+    player.current?.pause()
+    if (
+      compatible &&
+      mode !== 'original' &&
+      playback.current !== input.current?.blob
+    ) {
+      setPlaying(false)
+      setSource('')
+      setMode(mode === 'remux' ? 'avc' : 'original')
+    } else fail('codec')
   }
   const thumb = o.info?.thumbnail_url
+  const serverPoster =
+    typeof thumb === 'string' && thumb.startsWith('mxc://') && thumb !== o.url
+  const frameKey = o.url + '#frame'
+  const captured = useRef(false)
+  function rememberFrame(video: HTMLVideoElement) {
+    if (
+      poster ||
+      captured.current ||
+      c.demo ||
+      !mov ||
+      !video.videoWidth ||
+      !video.videoHeight
+    )
+      return
+    captured.current = true
+    // Use a frame the user has already requested. Never fetch a movie for a cover.
+    void cachedMedia(
+      c,
+      'poster',
+      frameKey,
+      () =>
+        new Promise<Blob>((resolve, reject) => {
+          const canvas = document.createElement('canvas')
+          const scale = Math.min(
+            1,
+            540 / Math.max(video.videoWidth, video.videoHeight),
+          )
+          canvas.width = Math.max(1, Math.round(scale * video.videoWidth))
+          canvas.height = Math.max(1, Math.round(scale * video.videoHeight))
+          const ctx = canvas.getContext('2d')
+          if (!ctx || !video.isConnected) return reject()
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+          canvas.toBlob(
+            (blob) => (blob ? resolve(blob) : reject()),
+            'image/jpeg',
+            0.8,
+          )
+        }),
+    ).catch(() => {})
+  }
   const info = o.info?.w && o.info?.h ? o.info : o.info?.thumbnail_info
   const ratio = info?.w / info?.h
   // For older clips with no dimensions keep the same viewport for every
@@ -75,29 +139,37 @@ export function VideoItem({
         }
       : { height: 'min(55dvh, 420px, 68cqi)' }
   useEffect(() => {
-    if (
-      c.demo ||
-      typeof thumb !== 'string' ||
-      !thumb.startsWith('mxc://') ||
-      thumb === o.url
-    )
-      return
+    if (c.demo || (!serverPoster && !mov)) return
+    captured.current = false
     const ctrl = new AbortController()
     const signal = ctrl.signal
     let link = ''
     async function load() {
       try {
-        const { blob } = await cachedMedia(
-          c,
-          'poster',
-          thumb,
-          async () => {
-            const image = await c.mediaBlob(thumb, signal)
-            if (!image.type.startsWith('image/')) throw Error(tr('noThumbnail'))
-            return image
-          },
-          signal,
-        )
+        const lookup = () =>
+          cachedMedia(
+            c,
+            'poster',
+            frameKey,
+            async () => {
+              throw Error(tr('noThumbnail'))
+            },
+            signal,
+          )
+        const { blob } = await (serverPoster
+          ? cachedMedia(
+              c,
+              'poster',
+              thumb,
+              async () => {
+                const image = await c.mediaBlob(thumb, signal)
+                if (!image.type.startsWith('image/'))
+                  throw Error(tr('noThumbnail'))
+                return image
+              },
+              signal,
+            ).catch(lookup)
+          : lookup())
         if (!signal.aborted && blob.type.startsWith('image/')) {
           link = URL.createObjectURL(blob)
           setPoster(link)
@@ -121,7 +193,11 @@ export function VideoItem({
   }, [c, o.url, thumb])
 
   useEffect(() => {
-    if (!requested && !file.current && !c.demo) return
+    if (!requested && (!file.current || compatible) && !c.demo) {
+      input.current = null
+      prepare(false)
+      return
+    }
     const ctrl = new AbortController()
     const signal = ctrl.signal
     let link = ''
@@ -135,17 +211,36 @@ export function VideoItem({
         if (!signal.aborted)
           progress(Math.min(1, n / (total || o.info?.size || Infinity)))
       }
-      const result = await cachedMedia(
-        c,
-        'video',
-        o.url,
-        async () => file.current || c.mediaBlob(o.url, signal, report),
-        signal,
-      )
-      if (signal.aborted) return
-      playback.current = result.blob
-      save.current = result.save
-      link = URL.createObjectURL(result.blob)
+      let blob = originalBlob
+      if (!blob) {
+        const result = await cachedMedia(
+          c,
+          'video',
+          o.url,
+          async () => file.current || c.mediaBlob(o.url, signal, report),
+          signal,
+        )
+        if (signal.aborted) return
+        blob = result.blob
+        save.current = result.save
+        if (compatible) input.current = { client: c, url: o.url, blob }
+      }
+      // Keep the original available even if the worker or decoder fails.
+      player.current?.pause()
+      if (compatible && mode !== 'original') {
+        prepare(true)
+        const result = await movCopy(blob, mode === 'avc', signal).catch(
+          () => null,
+        )
+        if (signal.aborted) return
+        prepare(false)
+        if (result && input.current) {
+          input.current.copy = result
+          blob = result
+        }
+      }
+      playback.current = blob
+      link = URL.createObjectURL(blob)
       setSource(link)
     }
     void load().catch(() => {
@@ -159,7 +254,7 @@ export function VideoItem({
       playback.current = undefined
       if (link) URL.revokeObjectURL(link)
     }
-  }, [c, o.url, requested])
+  }, [c, o.url, requested, compatible, mode])
   useEffect(() => {
     const video = player.current
     if (!video || !source) return
@@ -179,6 +274,10 @@ export function VideoItem({
         if (error.name === 'NotAllowedError') stop()
       })
     }
+    const resume = () => {
+      if (compatible && !stopped && video.paused && !video.currentTime) start()
+    }
+    video.addEventListener('canplay', resume, { once: true })
     video.addEventListener('timeupdate', onTime)
     video.addEventListener('pointerdown', stop)
     video.addEventListener('keydown', stop)
@@ -192,7 +291,7 @@ export function VideoItem({
           video.currentTime > 0.05
         )
           return
-        if (video.readyState) return
+        if (video.readyState && (!compatible || video.paused)) return
         if (i === 2) return decoderFailed()
         video.load()
         start()
@@ -200,6 +299,7 @@ export function VideoItem({
     )
     return () => {
       timers.forEach((t) => window.clearTimeout(t))
+      video.removeEventListener('canplay', resume)
       video.removeEventListener('timeupdate', onTime)
       video.removeEventListener('pointerdown', stop)
       video.removeEventListener('keydown', stop)
@@ -210,18 +310,17 @@ export function VideoItem({
     try {
       // iOS requires a fresh user gesture after an asynchronous download.
       await navigator.share({ files: [file] })
-      setShareFile(undefined)
+      setChoices(undefined)
       setTransfer('done')
     } catch (e) {
-      if ((e as Error).name !== 'AbortError')
-        toast.error(tr('saveMenuFailed'))
+      if ((e as Error).name !== 'AbortError') toast.error(tr('saveMenuFailed'))
     }
   }
   function saveFile(file: File) {
     const link = URL.createObjectURL(file)
-    downloadLink(link, filename)
+    downloadLink(link, file.name)
     window.setTimeout(() => URL.revokeObjectURL(link), 30000)
-    setShareFile(undefined)
+    setChoices(undefined)
     setTransfer('done')
   }
   async function download() {
@@ -239,7 +338,8 @@ export function VideoItem({
       }
       const original =
         file.current ||
-        playback.current ||
+        originalBlob ||
+        (!compatible && playback.current) ||
         (
           await cachedMedia(
             c,
@@ -253,8 +353,14 @@ export function VideoItem({
       const fileToSave = new File([original], filename, {
         type: mov ? 'video/quicktime' : original.type,
       })
-      if (ios && typeof navigator.share === 'function') {
-        setShareFile(fileToSave)
+      const mp4 = compatible && originalBlob && input.current?.copy
+      const converted = mp4
+        ? new File([mp4], filename.replace(/[.]mov$/i, '') + '.mp4', {
+            type: 'video/mp4',
+          })
+        : undefined
+      if (converted || (ios && typeof navigator.share === 'function')) {
+        setChoices({ original: fileToSave, copy: converted })
         setTransfer('idle')
       } else saveFile(fileToSave)
     } catch {
@@ -277,7 +383,8 @@ export function VideoItem({
       >
         {error === 'codec' ? (
           <small className="video-loading">
-            {tr('playbackFailed')}{name}».
+            {tr('playbackFailed')}
+            {name}».
           </small>
         ) : source ? (
           <video
@@ -288,8 +395,11 @@ export function VideoItem({
             aria-label={name}
             src={source}
             poster={poster || undefined}
-            onPlaying={() => {
+            onPlaying={(event) => {
+              if (compatible && !event.currentTarget.videoWidth)
+                return decoderFailed()
               save.current()
+              rememberFrame(event.currentTarget)
               wake(false)
               setPlaying(true)
             }}
@@ -311,6 +421,7 @@ export function VideoItem({
             onClick={() => {
               fail(undefined)
               progress(0)
+              setMode('remux')
               play(!requested)
             }}
           >
@@ -331,6 +442,11 @@ export function VideoItem({
               </span>
             ) : (
               <Play />
+            )}
+            {preparing && requested && (
+              <span className="absolute bottom-3 rounded-full bg-black/70 px-3 py-1 text-xs text-white">
+                {tr('transcoding')}
+              </span>
             )}
             {error && (
               <span className="absolute bottom-3 rounded-full bg-black/70 px-3 py-1 text-xs text-white">
@@ -370,24 +486,30 @@ export function VideoItem({
           title={tr('saveVideo')}
           close={() => {
             pending.current?.abort()
-            setShareFile(undefined)
+            setChoices(undefined)
             setTransfer('idle')
           }}
         >
           <p className="text-sm break-all">{filename}</p>
           {shareable(shareFile) && (
-            <p className="text-sm text-muted-foreground">
-              {tr('iosFiles')}
-            </p>
+            <p className="text-sm text-muted-foreground">{tr('iosFiles')}</p>
+          )}
+          {copy && (
+            <Button
+              onClick={() =>
+                shareable(copy) ? void share(copy) : saveFile(copy)
+              }
+            >
+              {tr('saveMp4')}
+            </Button>
           )}
           <Button
+            variant={copy ? 'outline' : 'default'}
             onClick={() =>
               shareable(shareFile) ? void share(shareFile) : saveFile(shareFile)
             }
           >
-            {shareable(shareFile)
-              ? tr('saveOriginal')
-              : tr('openOriginal')}
+            {shareable(shareFile) ? tr('saveOriginal') : tr('openOriginal')}
           </Button>
         </Panel>
       )}

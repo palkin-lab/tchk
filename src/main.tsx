@@ -2,7 +2,11 @@ import { tr, ui } from './i18n.ts'
 import { useTranslation } from 'react-i18next'
 import { useClock } from './clock-format.ts'
 import { ClockSelect, LanguageSelect } from './LanguageSelect'
+import { ConnectionCheck } from './ConnectionCheck'
 import { Access } from './Access'
+import { WebPush, usePushPreview } from './WebPush'
+import { allowAlerts, listenForAlerts } from './notifications'
+import { profileHash } from './room-profile'
 import { StorageSettings } from './StorageSettings'
 import { EditChats } from './EditChats'
 import { useWorkspaceMotion } from './workspace-motion'
@@ -12,12 +16,15 @@ import { SettingsLayout, type SectionId } from './SettingsLayout'
 import { Brand } from './Brand'
 import { usePreventFileNavigation } from './file-drop'
 import { useDayLabels } from './days'
-import { FleetControls } from './Fleet'
+import { QrMethods, QrApproval } from './PairUI'
+import { deviceName, isQrDevice } from './device-labels'
+import { FleetControls, commonLimits } from './Fleet'
 import { Contacts } from './Contacts'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 import { ask } from './panels'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useContext, type ReactNode } from 'react'
+import { SidebarVisible, SetSidebar } from './sidebar'
 import { createRoot } from 'react-dom/client'
 import { Minus, Plus, PanelLeft, RefreshCw, LogOut } from 'lucide-react'
 import { Client, Room } from './matrix'
@@ -37,8 +44,8 @@ const portable =
   location.protocol === 'file:'
 declare const VERSION: string
 const version = typeof VERSION === 'string' ? VERSION : 'dev'
-function usePref<T>(key: string, init: T): [T, (x: T) => void] {
-  const storage = key.startsWith('tchk:matrix:') ? sessionStorage : localStorage
+function usePref<T>(c: Client, key: string, init: T): [T, (x: T) => void] {
+  const storage = c.storage
   const [value, set] = useState<T>(() => {
     try {
       const stored = JSON.parse(storage.getItem(key) || 'null')
@@ -53,20 +60,39 @@ function usePref<T>(key: string, init: T): [T, (x: T) => void] {
       return init
     }
   })
-  return [
-    value,
-    (x) => {
-      storage.setItem(key, JSON.stringify(x))
-      set(x)
-    },
-  ]
+  useEffect(() => {
+    const memory = c.memory
+    if (!memory || key !== c.prefix + 'alertText') return
+    const sync = (event: StorageEvent) => {
+      if (event.key === null || event.key === memory.alertTextKey)
+        set((memory.getItem(key) === 'true') as T)
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [c, key])
+  const save = useCallback((x: T) => {
+    storage.setItem(key, JSON.stringify(x))
+    set(x)
+  }, [key, storage])
+  return [value, save]
 }
+function SidebarState({ c, children }: { c: Client; children: ReactNode }) {
+  const [visible, setVisible] = usePref(c, c.prefix + 'sidebarVisible', true)
+  return (
+    <SetSidebar.Provider value={setVisible}>
+      <SidebarVisible.Provider value={visible}>{children}</SidebarVisible.Provider>
+    </SetSidebar.Provider>
+  )
+}
+
 function App() {
   useTranslation(undefined, { i18n: ui })
   return (
     <Access portable={portable}>
       {(c, onAccount) => (
-        <Workspace key={c.prefix} c={c} onAccount={onAccount} />
+        <SidebarState key={c.prefix} c={c}>
+          <Workspace c={c} onAccount={onAccount} />
+        </SidebarState>
       )}
     </Access>
   )
@@ -76,12 +102,15 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
   usePreventFileNavigation()
   const dayLabels = useDayLabels()
   const p = c.prefix
-  const defaults = c.rooms
-    .filter((r) => r !== c.saved && !r.readOnly)
+  const ordinary = c.rooms.filter((r) => r !== c.saved && !r.readOnly)
+  // Matrix does not guarantee the order of joined rooms.
+  const primary = ordinary.find((r) => r.profile.primary)
+  const initial = primary ? [primary, ...ordinary.filter((r) => r !== primary)] : ordinary
+  const defaults = (initial.length ? initial : c.rooms)
     .slice(0, 2)
     .map((r) => r.key)
-  const [current, activate] = usePref(p + 'active', defaults[0])
-  const [selection, choose] = usePref(p + 'keys', defaults)
+  const [current, activate] = usePref(c, p + 'active', defaults[0])
+  const [selection, choose] = usePref(c, p + 'keys', defaults)
   const valid = [
     ...new Set(
       selection.filter((key) => c.rooms.some((room) => room.key === key)),
@@ -102,7 +131,7 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
     panelStorage.setItem(panelKey, JSON.stringify(visible))
     choosePanel(visible)
   }
-  const [panelOpen, split] = usePref(p + 'multi', true)
+  const [panelOpen, split] = usePref(c, p + 'multi', !primary)
   const multi = panelOpen && (!narrow || panelVisible)
   const active = (
     multi ? keys.includes(current) : c.rooms.some((r) => r.key === current)
@@ -110,31 +139,40 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
     ? current
     : keys[0]
   const fleet = useFleetDrag(keys, choose)
-  const [storedLayout, arrange] = usePref(p + 'layout', 'grid')
+  const [storedLayout, arrange] = usePref(c, p + 'layout', 'grid')
   const layout = ['rows', 'columns', 'grid'].includes(storedLayout)
     ? storedLayout
     : 'grid'
-  const [enlarged, enlarge] = usePref(p + 'fleetFocus', '')
-  const [sidebar, setSidebar] = usePref(p + 'sidebarVisible', true),
-    [alertingVisible, setAlertingVisible] = usePref(
+  const [enlarged, enlarge] = usePref(c, p + 'fleetFocus', '')
+  const setSidebar = useContext(SetSidebar)
+  const [alertingVisible, setAlertingVisible] = usePref(
+      c,
       p + 'alertingVisible',
       true,
     ),
-    [newsVisible, setNewsVisible] = usePref(p + 'newsVisible', true),
-    [mobile, list] = useState(!c.storage.getItem(p + 'opened')),
-    [panelFull, expand] = usePref(p + 'fleetFull', false)
+    [newsVisible, setNewsVisible] = usePref(c, p + 'newsVisible', true),
+    [mobile, list] = useState(!c.storage.getItem(p + 'opened'))
   const [jump, go] = useState<{ key: string; id: string }>()
   const [section, preferences] = useState<false | 'settings' | SectionId>(false)
+  const [alerts, enableAlerts] = usePref(c, p + 'alerts', false)
+  const [previewText, setPreviewText] = usePref(c, p + 'alertText', false)
+  usePushPreview(c, previewText)
+  const [sound, setSound] = usePref(c, p + 'alertSound', true)
+  useEffect(() => {
+    if (!alerts || c.demo || !window.Notification || Notification.permission !== 'granted'
+        || !navigator.serviceWorker) return
+    return listenForAlerts(c, previewText, sound)
+  }, [c, alerts, previewText, sound])
   const settings = !!section
   const [, refresh] = useState(0)
   const [applying, setApplying] = useState(false)
   const [available, update] = useState(''),
     [checking, check] = useState('')
-  const [scale, setScale] = usePref(p + 'messageScale', 100)
+  const [scale, setScale] = usePref(c, p + 'messageScale', 100)
   const zoom =
     Number.isInteger(scale) && scale >= 80 && scale <= 150 ? scale : 100
   const [edit, editing] = useState(false)
-  const [storedCols, setFleetCols] = usePref(p + 'fleetCols', 2)
+  const [storedCols, setFleetCols] = usePref(c, p + 'fleetCols', 2)
   const fleetCols =
     Number.isInteger(storedCols) && storedCols > 0 && storedCols <= 6
       ? storedCols
@@ -143,10 +181,8 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
   useEffect(() => {
     if (multi && keys.includes(active)) c.storage.setItem(lastPanel, active)
   }, [multi, active])
-  const single = !multi || narrow,
-    full = multi && !narrow && panelFull
+  const single = !multi || narrow
   const phonePage = section || (mobile ? 'list' : 'chat')
-  const side = narrow ? phonePage === 'list' : sidebar && !full
   const hideChat = narrow && phonePage !== 'chat'
   const { root, back, backToList, preview } = usePhoneNavigation(
     narrow,
@@ -161,7 +197,7 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
   const { slideSidebar, resizeFleet, arrangeFleet, departures, changeFleet } =
     useWorkspaceMotion(
       root,
-      !narrow && !full,
+      !narrow,
       setSidebar,
       fleet.grid,
       enlarge,
@@ -169,6 +205,7 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
     )
   const previewList = preview && (!section || section === 'settings')
   const shown = single ? [active] : keys
+  const shared = single || narrow ? undefined : commonLimits(c.rooms, shown)
   const cols =
     single || layout === 'rows'
       ? 1
@@ -188,27 +225,11 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
       (_, i) => 'minmax(' + min + 'px,' + (i === focusIndex ? 3 : 1) + 'fr)',
     ).join(' ')
   }
-  useEffect(() => {
-    if (!full) return
-    function exit(e: KeyboardEvent) {
-      if (
-        e.key === 'Escape' &&
-        !e.defaultPrevented &&
-        !document.querySelector(
-          '[role=dialog],[role=menu],.chat.active .search',
-        )
-      )
-        expand(false)
-    }
-    window.addEventListener('keydown', exit)
-    return () => window.removeEventListener('keydown', exit)
-  }, [full])
   const blocked = () => !!(blockers.size || c.pending)
   function open(r: Room, id?: string) {
     if (narrow) preferences(false)
     editing(false)
     split(false)
-    expand(false)
     activate(r.key)
     list(false)
     c.storage.setItem(p + 'opened', '1')
@@ -236,7 +257,6 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
     c.storage.setItem(p + 'opened', '1')
     editing(false)
     list(false)
-    expand(false)
     split(true)
   }
   async function leave() {
@@ -266,8 +286,12 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
   async function probe(manual = false) {
     if (portable) return
     try {
-      const res = await fetch('/chat/version.json', { cache: 'no-store' })
+      const res = await fetch('/chat/version.json', {
+        cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(8000),
+      })
+      if (!res.ok) throw Error()
       const v = await res.json()
+      if (typeof v?.version !== 'string' || !v.version) throw Error()
       if (v.version !== version) {
         await (
           await navigator.serviceWorker?.getRegistration('/chat/')
@@ -349,10 +373,28 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
         failUpdate(
           tr('updateOtherTab'),
         )
+      if ((e.data?.alertTag || e.data?.openAlert) && !c.demo && !c.disposed) {
+        const rooms = [...c.rooms]
+        void Promise.all(rooms.map(r => profileHash(c.prefix, r.key))).then(tags => {
+          const room = rooms[tags.indexOf(e.data.alertTag || e.data.openAlert)]
+          const match = !!room && !c.disposed && c.rooms.includes(room)
+          if (e.data.alertTag) e.ports[0]?.postMessage(match)
+          else if (match) open(room)
+        })
+      }
       if (e.data?.open) {
         const r = c.rooms.find((r) => r.key === e.data.open)
         if (r) open(r)
       }
+    }
+    const alert = /^#alert=([a-f0-9]{64})$/.exec(location.hash)
+    if (alert && !c.demo) {
+      history.replaceState(history.state, '', location.pathname + location.search)
+      const rooms = c.rooms.filter(r => r.joined && !r.locked)
+      void Promise.all(rooms.map(r => profileHash(c.prefix,r.key))).then(tags => {
+        const room = rooms[tags.indexOf(alert[1])]
+        if (room && !c.disposed && c.rooms.includes(room)) open(room)
+      })
     }
     if (location.hash.startsWith('#room=')) {
       const room = c.rooms.find((r) => r.key === location.hash.slice(6))
@@ -383,15 +425,88 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
     sw?.addEventListener('controllerchange', reload)
     window.addEventListener('resize', size)
     window.addEventListener('beforeunload', guard)
+    // Discover releases without interrupting drafts, recordings or uploads.
+    let checkingVersion = false
+    const discover = () => {
+      if (portable || document.hidden || checkingVersion) return
+      checkingVersion = true
+      void probe().finally(() => { checkingVersion = false })
+    }
+    discover()
+    const pollVersion = window.setInterval(discover, 900000)
+    document.addEventListener('visibilitychange', discover)
+    window.addEventListener('online', discover)
     return () => {
+      clearInterval(pollVersion)
+      document.removeEventListener('visibilitychange', discover)
+      window.removeEventListener('online', discover)
       window.removeEventListener('resize', size)
       window.removeEventListener('beforeunload', guard)
       sw?.removeEventListener('message', message)
       sw?.removeEventListener('controllerchange', reload)
     }
   }, [])
+  type Device = { device_id: string; display_name?: string }
+  const devicesOpen = section === 'devices' && c.pairing
+  const [link, connect] = useState<Device | 'invite' | null>()
+  const [devices, display] = useState<Device[] | null>()
+  useEffect(() => { if (!devicesOpen) connect(undefined) }, [devicesOpen])
+  useEffect(() => {
+    if (!devicesOpen || c.demo || link !== undefined) return
+    let cancelled = false
+    display(undefined)
+    void c.transport!.request('/_matrix/client/v3/devices')
+      .then((data) => {
+        if (!cancelled) display(Array.isArray(data.devices) ? data.devices : null)
+      })
+      .catch(() => { if (!cancelled) display(null) })
+    return () => { cancelled = true }
+  }, [devicesOpen, c, link])
   const selectedSection = section === 'settings' ? 'view' : section
-  const settingsBody =
+  const settingsBody = devicesOpen ? (
+    <>
+      <GroupedSection title={tr('linkDevice')}>
+        <QrMethods
+          choose={(method) => connect(method === 'display' ? 'invite' : null)}
+        />
+      </GroupedSection>
+      <GroupedSection title={tr('activeSessions')}>
+        {devices?.length ? (
+          devices.map((d) => {
+            const current = d.device_id === c.transport!.session.device_id
+            const name = deviceName(d.display_name)
+            const canRevoke = !!c.transport!.session.device_id && !current && isQrDevice(d.display_name)
+            return (
+              <SettingsRow
+                key={d.device_id}
+                className="wrap-anywhere"
+                label={name || d.device_id}
+                hint={
+                  current
+                    ? tr('thisDevice')
+                    : canRevoke
+                      ? tr('endSession')
+                      : undefined
+                }
+                onClick={canRevoke ? () => connect(d) : undefined}
+                chevron={canRevoke}
+              />
+            )
+          })
+        ) : (
+          <SettingsRow
+            label={
+              devices === undefined
+                ? tr('loading')
+                : devices === null
+                  ? tr('sessionsFailed')
+                  : tr('noData')
+            }
+          />
+        )}
+      </GroupedSection>
+    </>
+  ) :
     selectedSection === 'view' ? (
       <>
         <GroupedSection>
@@ -466,6 +581,27 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
       </>
     ) : selectedSection === 'storage' && !c.demo ? (
       <StorageSettings c={c} />
+    ) : selectedSection === 'connection' && c.transport ? (
+      <GroupedSection>
+        <SettingsRow label="Matrix" value={c.online ? tr('connected') : tr('reconnecting')} />
+        <ConnectionCheck transport={c.transport} />
+      </GroupedSection>
+    ) : selectedSection === 'notifications' && !c.demo ? (
+      <GroupedSection>
+        <SwitchRow label={tr('appOpen')} hint={tr('alertsHint')} checked={alerts}
+          onCheckedChange={async on => {
+            if (!on) enableAlerts(false)
+            else if (await allowAlerts()) {
+              if (!c.disposed) enableAlerts(true)
+            } else toast.error(tr('notificationUnavailable'))
+          }} />
+        <WebPush c={c} />
+        {(alerts || (c.webPush && !c.webPush.probeOnly)) && (
+          <SwitchRow label={tr('showText')} hint={tr('showTextHint')}
+            checked={previewText} onCheckedChange={setPreviewText} />
+        )}
+        {alerts && <SwitchRow label={tr('alertSound')} checked={sound} onCheckedChange={setSound} />}
+      </GroupedSection>
     ) : selectedSection === 'about' ? (
       <GroupedSection
         title={
@@ -484,6 +620,7 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
         ) : (
           <SettingsRow label={c.uid} hint={c.transport?.session.server} />
         )}
+        <SettingsRow label={tr('whatsNew')} hint={tr('releaseNotes')} />
         {!portable && (
           <SettingsRow
             label={tr('checkUpdates')}
@@ -515,13 +652,13 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
           >
             {tr('connectMatrix')}
           </Button>
-        ) : (
+        ) : narrow ? (
           <span className="px-2 text-xs text-muted-foreground">
             {c.uid}
             <br />
             {c.transport?.session.server}
           </span>
-        ))}
+        ) : null)}
       <Button
         variant="ghost"
         className="h-10 text-destructive hover:text-destructive"
@@ -539,68 +676,74 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
         'workspace ' + (multi ? 'multi ' : '') + (narrow ? 'narrow' : '')
       }
     >
-      {!full && (
-        <aside
-          hidden={narrow && !side && !previewList}
-          className={!side && (!narrow || previewList) ? 'tucked' : undefined}
-          inert={!side}
-          aria-hidden={!side}
-        >
-          <div className="sidebar-content">
-            <div className="title">
-              <h1 className="surface">
-                {tr('chats')}
-                {c.demo && (!multi || narrow) && (
-                  <small className="ml-2 font-normal">{tr('demo')}</small>
-                )}
-              </h1>
-              {narrow ? (
-                <EditChats edit={edit} toggle={() => editing(!edit)} />
-              ) : (
-                <div className="surface sidebar-actions">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title={tr('settings')}
-                    aria-label={tr('settings')}
-                    onClick={() => preferences('settings')}
-                  >
-                    <Settings />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title={tr('hideChats')}
-                    aria-label={tr('hideChats')}
-                    onClick={() => slideSidebar(false)}
-                  >
-                    <PanelLeft />
-                  </Button>
+      <SidebarVisible.Consumer>
+        {(sidebar) => {
+          const side = narrow ? phonePage === 'list' : sidebar
+          return (
+            <aside
+              hidden={narrow && !side && !previewList}
+              className={!side && (!narrow || previewList) ? 'tucked' : undefined}
+              inert={!side}
+              aria-hidden={!side}
+            >
+              <div className="sidebar-content">
+                <div className="title">
+                  <h1 className="surface">
+                    {tr('chats')}
+                    {c.demo && (!multi || narrow) && (
+                      <small className="ml-2 font-normal">{tr('demo')}</small>
+                    )}
+                  </h1>
+                  {narrow ? (
+                    <EditChats edit={edit} toggle={() => editing(!edit)} />
+                  ) : (
+                    <div className="surface sidebar-actions">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title={tr('settings')}
+                        aria-label={tr('settings')}
+                        onClick={() => preferences('settings')}
+                      >
+                        <Settings />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title={tr('hideChats')}
+                        aria-label={tr('hideChats')}
+                        onClick={() => slideSidebar(false)}
+                      >
+                        <PanelLeft />
+                      </Button>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-            <Contacts
-              visible={side}
-              c={c}
-              active={active}
-              multi={multi}
-              narrow={narrow}
-              edit={edit}
-              keys={keys}
-              storage={p + 'pinnedRooms'}
-              open={open}
-              panelVisible={panelVisible}
-              alertingVisible={alertingVisible}
-              newsVisible={newsVisible}
-              showPanel={showPanel}
-            />
-          </div>
-        </aside>
-      )}
+                <Contacts
+                  visible={side}
+                  c={c}
+                  active={active}
+                  multi={multi}
+                  narrow={narrow}
+                  edit={edit}
+                  keys={keys}
+                  storage={p + 'pinnedRooms'}
+                  open={open}
+                  panelVisible={panelVisible}
+                  alertingVisible={alertingVisible}
+                  newsVisible={newsVisible}
+                  showPanel={showPanel}
+                />
+              </div>
+            </aside>
+          )
+        }}
+      </SidebarVisible.Consumer>
       {
         <div className="right" hidden={hideChat}>
           {multi && (
             <FleetControls
+              shared={shared}
               rooms={c.rooms}
               keys={keys}
               active={active}
@@ -616,10 +759,8 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
                 })
               }}
               narrow={narrow}
-              showList={!side && !full ? () => slideSidebar(true) : undefined}
-              full={full}
-              expand={expand}
-              status={c.demo ? tr('demo') : c.online ? 'Matrix' : tr('connecting')}
+              showList={() => slideSidebar(true)}
+              status={c.demo ? tr('demo') : c.online ? undefined : tr('connecting')}
             />
           )}
           <div className="gridScroll">
@@ -643,6 +784,7 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
             >
               {c.rooms.map((r) => (
                 <Chat
+                  hideQuota={!!shared}
                   dayLabels={dayLabels}
                   zoom={zoom}
                   key={r.key}
@@ -655,16 +797,10 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
                   focus={() => {
                     if (active !== r.key) activate(r.key)
                   }}
-                  sidebarVisible={sidebar}
                   fleetGeometry={[selected, cols, rows].join('/')}
                   sidebarButton={
-                    !multi && !narrow && !side
+                    !multi && !narrow
                       ? () => slideSidebar(true)
-                      : undefined
-                  }
-                  settingsButton={
-                    !multi && !side && !narrow
-                      ? () => preferences('settings')
                       : undefined
                   }
                   multi={multi && !narrow}
@@ -741,7 +877,7 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
       {narrow && preview && section && section !== 'settings' && (
         <div className="settings-parent" inert>
           <SettingsLayout
-            showStorage={!c.demo}
+            showPairing={c.pairing} matrixSession={!c.demo}
             narrow
             selected="settings"
             select={preferences}
@@ -756,7 +892,7 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
       )}
       {section && (
         <SettingsLayout
-          showStorage={!c.demo}
+          showPairing={c.pairing} matrixSession={!c.demo}
           narrow={narrow}
 
           selected={section}
@@ -768,6 +904,8 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
           {settingsBody}
         </SettingsLayout>
       )}
+      {devicesOpen && link !== undefined && <QrApproval c={c} invite={link === 'invite'}
+        device={link === 'invite' ? null : link} back={() => connect(undefined)} />}
       {(hideChat || preview) && (
         <TabBar
           className="tab-capsule"

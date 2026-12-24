@@ -104,6 +104,8 @@ Switch the interface language in **Settings → Appearance → Language**. Messa
 
 Select a trusted homeserver on the welcome screen and sign in with your password. From the demo, use **Settings → Connect Matrix** to return to that screen. DOT opens your existing rooms. You’ll need to connect agents to those rooms separately.
 
+[Changes in 0.4.174](./docs/releases/0.4.174.md) · [Matrix and optional services (Russian)](./docs/INSTALL.md)
+
 > **Preview release.** DOT blocks encrypted rooms because it doesn’t support end-to-end encryption yet. Use test data. On shared devices, sign out of Matrix in Settings to clear cached media.
 
 [Setup and storage (RU)](./docs/INSTALL.md) · [Roadmap (RU)](./docs/ROADMAP.md) · [Contributing (RU)](./CONTRIBUTING.md)

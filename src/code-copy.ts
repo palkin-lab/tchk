@@ -1,4 +1,5 @@
 import { tr } from './i18n.ts'
+import { toast } from 'sonner'
 import hl from 'highlight.js/lib/common'
 
 // Add controls only to full messages, after Markdown sanitization and search.
@@ -66,4 +67,12 @@ export async function copyCode(button: HTMLButtonElement) {
     },
     copied ? 1400 : 3400,
   )
+}
+
+
+// Called synchronously on touch release, while WebKit still has user activation.
+export async function copyInline(code: HTMLElement) {
+  if (!code.isConnected || !code.textContent) return
+  if (await writeCode(code)) toast.success(tr('copied'), { duration: 1300 })
+  else toast.error(tr('copyManually'))
 }

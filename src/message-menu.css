@@ -197,3 +197,15 @@
     transform-origin: top left;
   }
 }
+
+@media (pointer: coarse) {
+  .feed .bubble .md code:not(pre code, a code, [data-truncated]) {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+.feed .bubble .md code[data-copy-ready] {
+  background: Highlight;
+  color: HighlightText;
+}

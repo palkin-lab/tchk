@@ -58,7 +58,7 @@ export function assignGroups(files: Attachment[]) {
   }
 }
 
-export type Transfer = { loaded: number; total: number; name: string }
+export type Transfer = { loaded: number; total: number; confirmed: number; count: number }
 export async function sendFiles(
   c: Client,
   r: Room,
@@ -119,7 +119,11 @@ export async function sendFiles(
       item.sent = true
       sent++
     }
-
+    // Allow the agent bridge to finish assembling the previous album.
+    if (sent < files.length && !c.demo && r.profile.commands && r !== c.saved) {
+      report(title + tr('nextGroup'))
+      await delay(3500, signal)
+    }
   }
 }
 
@@ -132,7 +136,7 @@ function Preview({ item }: { item: Attachment }) {
     const url = URL.createObjectURL(item.file)
     set(url)
     return () => URL.revokeObjectURL(url)
-  }, [item])
+  }, [item.file, item.type])
   if (item.type === 'm.file') return <FileIcon file={item.file} />
   if (!src) return null
   if (item.type === 'm.video')
@@ -419,7 +423,7 @@ export function Tray({
     if (!node || !current || node.scrollHeight <= node.clientHeight) return
     const tile = node.querySelector<HTMLElement>(
       '[data-state="loading"]',
-    )?.parentElement
+    )?.closest<HTMLElement>('.attachment')
     if (!tile) return
     // Scroll only the attachment tray, never the chat or the page.
     const bounds = node.getBoundingClientRect()
@@ -439,6 +443,13 @@ export function Tray({
       })
   }, [current?.txn])
   const status = progress || state.label
+  const transfer = state.transfer
+  const percent = state.complete ? 100
+    : transfer?.loaded && transfer.total > 0
+      ? Math.min(99, Math.floor(100 * transfer.loaded / transfer.total))
+      : undefined
+  const indicator = state.confirming ? tr('waitingMatrix')
+    : percent !== undefined ? percent + '%' : transfer ? tr('uploading') : ''
   const showNotice = retry || progress.includes(tr('rateLimit')) ||
     state.label.startsWith(tr('uploadAfter'))
   // A voice-only draft has no thumbnail tray. Keep its live announcement
@@ -469,11 +480,16 @@ export function Tray({
           <b>
             {tr(mixed ? 'fileCount' : 'photoCount', { count: attachments.length })}
           </b>
-          {size >= 1048576
+          <span className="draft-size">{size >= 1048576
             ? (size / 1048576).toLocaleString(formatLocale(), {
                 maximumFractionDigits: 1,
               }) + tr('mbSuffix')
-            : Math.ceil(size / 1024) + tr('kbSuffix')}
+            : Math.ceil(size / 1024) + tr('kbSuffix')}</span>
+          {indicator && (
+            <span className="draft-progress">
+              {indicator}
+            </span>
+          )}
         </div>
       )}
       <div
@@ -501,13 +517,15 @@ export function Tray({
                   : undefined
               }
             >
-              <Preview item={item} />
-              <UploadBadge
-                upload={upload}
-                label={label}
-                name={item.file.name}
-                remove={removable ? () => remove(item) : undefined}
-              />
+              <div className="draft-window">
+                <Preview item={item} />
+                <UploadBadge
+                  upload={upload}
+                  label={label}
+                  name={item.file.name}
+                  remove={removable ? () => remove(item) : undefined}
+                />
+              </div>
             </div>
           )
         })}
@@ -519,30 +537,33 @@ export function Tray({
 // Group only consecutive attachments from the same sender, never across rooms.
 // Matrix agents can send consecutive images without a Dialogs batch ID.
 // Only infer a group for incoming images. Never hide a second caption or reply.
-function standalonePhoto(e: Ev, uid: string) {
+function batchInfo(c: Content, legacy?: string) {
+  return c[batchKey] ?? (legacy ? c[legacy] : undefined)
+}
+function standalonePhoto(e: Ev, uid: string, legacy?: string) {
   const c = e.content
   return (
     e.sender !== uid &&
     e.type === msg &&
     c.msgtype === 'm.image' &&
     !!c.url &&
-    !c[batchKey] &&
+    !batchInfo(c, legacy) &&
     !c['m.relates_to']
   )
 }
 const dayInMoscow = (ms: number) => Math.floor((ms + 10800000) / 86400000)
-export function albums(events: Ev[], uid: string) {
+export function albums(events: Ev[], uid: string, legacy?: string) {
   const result = new Map<string, Ev[]>()
   let group: Ev[] = []
   for (const event of events) {
-    const info = event.content[batchKey]
-    if (standalonePhoto(event, uid)) {
+    const info = batchInfo(event.content, legacy)
+    if (standalonePhoto(event, uid, legacy)) {
       const prev = group.at(-1)
       const c = event.content
       if (
         !prev ||
         prev.sender !== event.sender ||
-        !standalonePhoto(prev, uid) ||
+        !standalonePhoto(prev, uid, legacy) ||
         group.length >= batchLimit ||
         event.origin_server_ts - prev.origin_server_ts > 60000 ||
         dayInMoscow(prev.origin_server_ts) !==
@@ -565,12 +586,13 @@ export function albums(events: Ev[], uid: string) {
       continue
     }
     const last = group.at(-1)
+    const previous = last && batchInfo(last.content, legacy)
     if (
       !last ||
       last.sender !== event.sender ||
       group.length >= batchLimit ||
-      last.content[batchKey]?.id !== info.id ||
-      last.content[batchKey].index + 1 !== info.index
+      previous?.id !== info.id ||
+      previous.index + 1 !== info.index
     )
       group = []
     group.push(event)

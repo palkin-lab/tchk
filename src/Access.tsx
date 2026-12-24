@@ -1,4 +1,7 @@
+import { toast } from 'sonner'
+import { restoreLogin, saveLogin, forgetLogin } from './saved-session'
 import { tr } from './i18n.ts'
+import { removePush } from './WebPush'
 import { changeCache } from './media-cache'
 import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { ArrowRight, ChevronLeft, Server, LoaderCircle } from 'lucide-react'
@@ -6,10 +9,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { LanguageSelect } from './LanguageSelect'
 import { Brand } from './Brand'
+import { QrLogin, QrMethods, type QrMethod } from './PairUI'
+import { GroupedSection } from '@/components/macos/grouped-section'
+import { QrCode } from 'lucide-react'
+import { checkPairing, watchStatus } from './extensions'
 import { Client } from './matrix'
 import {
   Transport,
   config,
+  ConfigError,
   login,
   origin,
   probe,
@@ -48,7 +56,10 @@ export function Access({
   portable: boolean
   children: (c: Client, onAccount?: () => void) => ReactNode
 }) {
+  const [qr, pairing] = useState<QrMethod | 'choose' | null>(null)
+  const [hasQR, enableQR] = useState(false)
   const [client, setClient] = useState<Client>()
+  const workspaces = useRef<Awaited<ReturnType<typeof config>>['workspaces']>(undefined)
   const [servers, setServers] = useState<string[]>()
   const [address, setAddress] = useState('')
   const [confirmed, confirm] = useState('')
@@ -63,6 +74,8 @@ export function Access({
     controller.current = new AbortController()
     running.current?.transport?.abort.abort()
     running.current = undefined
+    pairing(null)
+    enableQR(false)
     setClient(undefined)
     setRetry(undefined)
     confirm('')
@@ -74,12 +87,22 @@ export function Access({
     setClient(new Client())
   }
   function forget(c: Client) {
+    c.memory?.clear()
     const saved = sessionStorage.getItem(sessionKey)
-    if (saved === JSON.stringify(c.transport?.session))
-      sessionStorage.removeItem(sessionKey)
+    if (saved) {
+      try {
+        if (JSON.parse(saved).access_token === c.transport?.session.access_token)
+          sessionStorage.removeItem(sessionKey)
+      } catch { sessionStorage.removeItem(sessionKey) }
+    }
     for (const key of Object.keys(sessionStorage))
       if (key.startsWith(c.prefix)) sessionStorage.removeItem(key)
-    return changeCache(c, { clear: true, logout: true })
+    return Promise.all([
+      changeCache(c, { clear: true, logout: true }),
+      c.transport && forgetLogin(c.transport.session).catch(() => {
+        toast.error(tr('forgetLoginError'))
+      }),
+    ])
   }
   async function exit(c: Client) {
     if (!c.transport) {
@@ -87,14 +110,13 @@ export function Access({
       if (!servers) fail(tr('configMissing'))
       return
     }
-    const clearing = forget(c)
+    wait(tr('signingOut'))
+    const [cache, push] = await Promise.allSettled([forget(c), removePush(c)])
     reset()
     wait(tr('signingOut'))
-    const [cache, server] = await Promise.allSettled([
-      clearing,
-      c.transport.logout(),
-    ])
+    const [server] = await Promise.allSettled([c.transport.logout()])
     const warnings = []
+    if (push.status === 'rejected') warnings.push(tr('pushFailed'))
     if (server.status === 'rejected')
       warnings.push(
         tr('signoutUnconfirmed'),
@@ -104,9 +126,9 @@ export function Access({
     if (warnings.length) fail(warnings.join(' '))
     wait('')
   }
-  async function connect(session: Session, signal: AbortSignal) {
+  async function connect(session: Session, signal: AbortSignal, fresh = false) {
     const transport = new Transport(session)
-    const c = new Client(transport)
+    const c = new Client(transport, workspaces.current?.[session.server])
     running.current = c
     transport.expired = () => {
       if (running.current !== c) return
@@ -120,10 +142,23 @@ export function Access({
       await transport.verify()
       signal.throwIfAborted()
       sessionStorage.setItem(sessionKey, JSON.stringify(session))
+      try { await saveLogin(session, fresh) }
+      catch { toast.error(tr('saveLoginError')) }
+      signal.throwIfAborted()
       wait(tr('loadingRooms'))
       await c.syncOnce()
       signal.throwIfAborted()
+      c.memory?.restore()
       setClient(c)
+      pairing(null)
+      const space = workspaces.current?.[session.server]
+      if (space?.agentStatus === true) watchStatus(c, transport)
+      if (space?.pairing === true) {
+        const s = transport.abort.signal
+        void checkPairing(session.server, s).then(ok => {
+          if (!s.aborted && ok) { c.pairing = true; c.change() }
+        })
+      }
       wait('')
       void c.follow()
     } catch (e) {
@@ -143,18 +178,22 @@ export function Access({
         return
       }
       try {
-        const choices = await config()
+        const { servers: choices, workspaces: profiles } = await config(signal)
         if (signal.aborted) return
+        workspaces.current = profiles
         setServers(choices)
-        const session = readSession(choices)
+        const tab = readSession(choices)
+        const saved = await restoreLogin(choices).catch(() => undefined)
+        if (signal.aborted) return
+        const session = tab ?? saved
         setAddress(session?.server || choices[0] || '')
         if (session) await connect(session, signal)
         else wait('')
-      } catch {
+      } catch (e) {
         if (!signal.aborted) {
           setServers(undefined)
           wait('')
-          fail(tr('configMissing'))
+          fail(e instanceof ConfigError ? tr('configMissing') + ' ' + tr('site') + e.message : tr('configMissing'))
         }
       }
     }
@@ -175,7 +214,12 @@ export function Access({
         if (!servers || (servers.length && !servers.includes(server)))
           throw Error(tr('chooseServer'))
         wait(tr('checkingServer'))
-        await probe(server, signal)
+        const supported = await probe(server, signal)
+        if (supported && workspaces.current?.[server]?.pairing === true) {
+          void checkPairing(server, signal, true).then(ok => {
+            if (!signal.aborted) enableQR(ok)
+          })
+        }
         if (!signal.aborted) {
           setAddress(server)
           confirm(server)
@@ -194,13 +238,25 @@ export function Access({
         signal,
         servers!,
       )
-      if (!signal.aborted) await connect(session, signal)
+      if (!signal.aborted) await connect(session, signal, true)
     } catch (e) {
       if (signal.aborted) return
       wait('')
       fail(describe(e))
     }
   }
+  if (qr && confirmed && !busy && !retry && !client)
+    return (
+      <Screen>
+        <p className="text-center break-all text-sm text-muted-foreground">{confirmed}</p>
+        {qr === 'choose' ? <>
+          <h2 className="text-center text-xl font-semibold">{tr('qrSignIn')}</h2>
+          <GroupedSection bodyClassName="bg-muted/60"><QrMethods login choose={pairing} /></GroupedSection>
+          <Button variant="ghost" onClick={() => pairing(null)}><ChevronLeft />{tr('signInPassword')}</Button>
+        </> : <QrLogin base={confirmed} policy={JSON.stringify(servers)} scan={qr === 'scan'}
+          close={() => pairing('choose')} enter={session => connect(session, controller.current.signal, true)} />}
+      </Screen>
+    )
   if (retry)
     return (
       <Screen>
@@ -346,6 +402,11 @@ export function Access({
               </>
             )}
           </Button>
+          {confirmed && hasQR && !busy && (
+            <Button variant="outline" type="button" className="h-11 rounded-xl" onClick={() => pairing('choose')}>
+              <QrCode /> {tr('qrSignIn')}
+            </Button>
+          )}
           {confirmed && (
             <Button
               variant="outline"

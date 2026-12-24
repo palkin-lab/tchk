@@ -74,7 +74,7 @@ try {
           await checkInstallName('en', 'DOT')
           await click(row)
           const active = p.locator('[data-pane="' + chat + '"]')
-          const input = active.locator('textarea')
+          const input = active.locator('textarea:not([inert])')
           await input.fill('Draft · Черновик')
           const text = await active.locator('article .md').first().innerText()
           if (small) await click(button('All chats'))

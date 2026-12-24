@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import type { Ev } from './matrix'
+import { copyInline } from './code-copy'
 import './message-menu.css'
 
 type Anchor = {
@@ -23,12 +24,21 @@ type Anchor = {
 // Let links, scrolling code/tables, and native media controls keep their tools.
 const native =
   'a, pre, table, audio, .voice-seek, video, input, textarea, [role=slider]'
+function inlineCode(target: Element) {
+  if (target.closest('a, pre, button')) return null
+  return target.closest<HTMLElement>('.bubble .md code:not([data-truncated])')
+}
 export function useMessageMenu(visible: boolean) {
   const [anchor, set] = useState<Anchor>()
   const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const origin = useRef({ x: 0, y: 0 })
   const held = useRef(false)
+  const snippet = useRef<{ code: HTMLElement; pointer: number } | null>(null)
   function cancel() {
+    if (snippet.current) {
+      delete snippet.current.code.dataset.copyReady
+      snippet.current = null
+    }
     clearTimeout(hold.current)
     hold.current = undefined
   }
@@ -78,6 +88,11 @@ export function useMessageMenu(visible: boolean) {
     return {
       onContextMenu(e: MouseEvent<HTMLElement>) {
         const target = e.target as Element
+        if (inlineCode(target) && (snippet.current || held.current ||
+            (e.nativeEvent as globalThis.PointerEvent).pointerType === 'touch')) {
+          e.preventDefault()
+          return
+        }
         if (target.closest(native) || window.getSelection()?.toString()) return
         e.preventDefault()
         const touch =
@@ -99,19 +114,26 @@ export function useMessageMenu(visible: boolean) {
         cancel()
         held.current = false
         const target = e.target as Element
+        const code = e.pointerType === 'touch' ? inlineCode(target) : null
         if (
           e.pointerType !== 'touch' ||
           !e.isPrimary ||
-          target.closest(native) ||
+          (!code && target.closest(native)) ||
           !target.closest('.bubble') ||
           window.getSelection()?.toString()
         )
           return
         const { clientX: x, clientY: y } = e
         origin.current = { x, y }
+        if (code) snippet.current = {code, pointer: e.pointerId}
         hold.current = setTimeout(() => {
           if (document.hidden || window.getSelection()?.toString())
             return cancel()
+          if (code) {
+            if (!code.isConnected) return cancel()
+            code.dataset.copyReady = ''
+            return
+          }
           held.current = true
           open(event, target, x, y, true)
         }, 420)
@@ -126,7 +148,16 @@ export function useMessageMenu(visible: boolean) {
         )
           cancel()
       },
-      onPointerUp: cancel,
+      onPointerUp(e: PointerEvent<HTMLElement>) {
+        const pick = snippet.current
+        if (pick && pick.pointer === e.pointerId && pick.code.hasAttribute('data-copy-ready') &&
+            Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) < 8 &&
+            !document.hidden && !window.getSelection()?.toString()) {
+          held.current = true
+          void copyInline(pick.code)
+        }
+        cancel()
+      },
       onPointerCancel: cancel,
       onClickCapture(e: MouseEvent<HTMLElement>) {
         // iOS can also deliver a click on the photo when the finger lifts.

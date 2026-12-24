@@ -14,11 +14,13 @@ type Job = {
 export type FileProgress = {
   status: 'waiting' | 'loading' | 'done' | 'failed'
   value: number
+  confirming?: boolean
 }
 export type UploadState = {
   items?: Map<string, FileProgress>
   label: string
   transfer?: Transfer
+  confirming?: boolean
   complete?: boolean
   retry?: boolean
 }
@@ -75,11 +77,12 @@ export class DraftUploads {
           await this.client.check(this.room)
           signal.throwIfAborted()
           const url = await this.client.upload(file.file, signal, (bytes) => {
-            if (signal.aborted) return
+            if (signal.aborted || job.error || job.url) return
             job.loaded = bytes
             this.publish()
           })
           if (!url) throw Error(tr('uploadUnconfirmed'))
+          signal.throwIfAborted()
           job.url = url
           job.loaded = file.file.size
         } catch (e) {
@@ -109,9 +112,10 @@ export class DraftUploads {
             : index === i
               ? 'loading'
               : 'waiting',
+        confirming: index === i && job.loaded > 0 && job.loaded === job.item.file.size,
         value: job.url
           ? 1
-          : Math.min(1, job.loaded / Math.max(1, job.item.file.size)),
+          : Math.min(0.99, job.loaded / Math.max(1, job.item.file.size)),
       }),
     )
     if (i < 0) {
@@ -129,13 +133,15 @@ export class DraftUploads {
       return
     }
     const active = queue[i].item.file
-    const title =
-      queue[i].loaded === active.size ? tr('preparingFile') : tr('uploading')
+    const confirming = active.size > 0 && queue[i].loaded === active.size
+    const title = confirming ? tr('waitingMatrix') : tr('uploading')
     this.update({
       items,
+      confirming,
       label: title + ' · ' + tr('currentOfTotal', {current:i+1, total:queue.length}),
       transfer: {
-        name: active.name,
+        confirmed: queue.filter(j => j.url).length,
+        count: queue.length,
         loaded: queue.reduce((sum, j) => sum + j.loaded, 0),
         total: this.files.reduce((sum, f) => sum + f.file.size, 0),
       },

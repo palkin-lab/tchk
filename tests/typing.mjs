@@ -26,7 +26,7 @@ try {
           await page.locator('.chat:visible').nth(1).waitFor()
         }
         const root = page.locator('.chat[data-pane=editor]')
-        const editor = root.locator('textarea')
+        const editor = root.locator('textarea:not([inert])')
         await editor.click()
         await page.waitForTimeout(500)
         const glass = () => root.evaluate((r) => {
@@ -34,7 +34,7 @@ try {
             const css = getComputedStyle(r.querySelector(sel), pseudo)
             return (css.backdropFilter || css.webkitBackdropFilter).includes('blur')
           }
-          return [filter('textarea'), filter('.clip-island'), filter('.chat-dock', '::before')]
+          return [filter('textarea:not([inert])'), filter('.clip-island'), filter('.chat-dock', '::before')]
         })
         assert.deepEqual(await glass(), [true, true, true])
         // The mobile layout can settle on its first measurement. Track subsequent
@@ -64,7 +64,7 @@ try {
         assert.equal(await editor.inputValue(), draft)
         assert(await page.evaluate(value => Object.keys(localStorage).some(
           k => k.endsWith(':draft') && localStorage.getItem(k) === value), draft))
-        if (!mobile) assert.equal(await page.locator('.chat:visible textarea').nth(1).inputValue(), '')
+        if (!mobile) assert.equal(await page.locator('.chat:visible textarea:not([inert])').nth(1).inputValue(), '')
         const feed = root.locator('.feed')
         await feed.evaluate(e => { e.querySelector('.stream').style.minHeight = '3500px' })
         await page.waitForTimeout(250)

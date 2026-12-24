@@ -2,6 +2,47 @@ import assert from 'node:assert/strict'
 import { chromium, webkit } from 'playwright'
 import { preview } from 'vite'
 
+// Sample the same instant in every animation, independent of frame rate.
+async function checkMotion(page) {
+  const geometry = await page.evaluate(() => {
+    const sidebar = document.querySelector('aside')
+    const card = document.querySelector('.chat:not([hidden])')
+    const x = () => card.getBoundingClientRect().left
+    const move = (hide) => {
+      document.querySelector(hide ? 'aside .sidebar-actions button:last-child'
+        : '.right button[title="Показать список чатов"]').click()
+      const effects = document.getAnimations().filter(a => a.id === 'sidebar-slide')
+      if (!effects.length) throw new Error('Missing sidebar transition')
+      const start = x()
+      for (const a of effects) {
+        a.pause()
+        a.currentTime = Number(a.effect.getTiming().duration) * 0.45
+      }
+      return { start, mid: x() }
+    }
+    const left = x()
+    const hide = move(true)
+    const reopen = move(false)
+    const close = move(true)
+    for (const a of document.getAnimations())
+      if (a.id === 'sidebar-slide') a.finish()
+    return { left, hide, reopen, close, end: x(), inert: sidebar.inert }
+  })
+  const { left, hide, reopen, close, end, inert } = geometry
+  assert.ok(inert && Math.abs(hide.start - left) < 1)
+  assert.ok(end < close.mid && close.mid < close.start)
+  assert.ok(end < hide.mid && hide.mid < left)
+  assert.ok(Math.abs(reopen.start - hide.mid) < 1)
+  assert.ok(hide.mid < reopen.mid && reopen.mid < left)
+  assert.ok(Math.abs(close.start - reopen.mid) < 1)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.getByRole('button', { name: 'Показать список чатов' }).click()
+  await page.locator('aside .contacts').waitFor()
+  assert.equal(await page.evaluate(() =>
+    document.getAnimations().some(a => a.id === 'sidebar-slide')), false)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+}
+
 const server = await preview({ base: '/chat/', preview: { host: '127.0.0.1', port: 0 } })
 const url = 'http://127.0.0.1:' + server.httpServer.address().port + '/chat/'
 try {
@@ -20,6 +61,15 @@ try {
         const list = p.locator('.contacts')
         await list.waitFor()
         await p.evaluate(() => document.fonts.ready)
+        if (width === 1280 && format === 'h24') {
+          await checkMotion(p)
+          await p.locator('.room:not(.panel-link)').filter({ hasText: 'Редактор' }).first().click()
+          await p.locator('.workspace:not(.multi) .chat:visible textarea:not([inert])').waitFor()
+          const draft = p.locator('.chat:visible textarea:not([inert])').first()
+          await draft.fill('Черновик')
+          await checkMotion(p)
+          assert.equal(await draft.inputValue(), 'Черновик')
+        }
         const result = await list.evaluate(nav => {
           const rows = [...nav.querySelectorAll('.room:not(.panel-link) .name > small')]
           const row = rows.find(el => el.closest('.room').querySelector('time')) || rows[0]

@@ -15,16 +15,18 @@ export type ExitBox = {
 }
 const layout = { ...paneMotion, id: 'fleet-layout' }
 
-// The list is revealed by the moving chat on open. Closing keeps the original slide.
+// The list is revealed by the moving chat on open. Both directions accelerate gently after the layout pass.
 const reveal = {
   duration: 290,
-  easing: 'cubic-bezier(.24,.62,.23,1)',
+  easing: 'cubic-bezier(.30,.18,.28,1)',
   id: 'sidebar-slide',
+  fill: 'backwards' as const,
 }
 const slide = {
   duration: 260,
-  easing: 'cubic-bezier(.22,.8,.25,1)',
+  easing: 'cubic-bezier(.30,.18,.28,1)',
   id: 'sidebar-slide',
+  fill: 'backwards' as const,
 }
 
 const resize = {
@@ -60,11 +62,19 @@ type Geometry = Map<
 // The incoming edge is on the left, the author's own edge on the right.
 function messageEdges(pane: HTMLElement, frame: DOMRect) {
   const edges = new Map<HTMLElement, number>()
-  for (const bubble of pane.querySelectorAll<HTMLElement>(
-    '.entry > article > .bubble',
-  )) {
+  // Entries are stacked in timeline order. Find the first visible message
+  // without measuring every bubble above the viewport on each toggle.
+  const bubbles = pane.querySelectorAll<HTMLElement>('.entry > article > .bubble')
+  let lo = 0, hi = bubbles.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (bubbles[mid].getBoundingClientRect().bottom < frame.top) lo = mid + 1
+    else hi = mid
+  }
+  for (let i = lo; i < bubbles.length; i++) {
+    const bubble = bubbles[i]
     const rect = bubble.getBoundingClientRect()
-    if (rect.bottom < frame.top || rect.top > frame.bottom) continue
+    if (rect.top > frame.bottom) break
     const article = bubble.parentElement!
     edges.set(
       article,
@@ -94,7 +104,13 @@ function movePanes(
   timing: KeyframeAnimationOptions,
   parentShift = 0,
 ) {
+  // Resolve draft wrapping before taking the destination measurements.
+  for (const [pane, { rect }] of before) {
+    if (!pane.inert && pane.getBoundingClientRect().width !== rect.width)
+      pane.dispatchEvent(new Event('tchk:editor-width'))
+  }
   const effects: [HTMLElement, Keyframe[]][] = []
+  const scrollPositions = new Map<HTMLElement, number>()
   let travel = 0
   for (const [pane, { rect: from, feedBox, edges }] of before) {
     if (pane.inert) continue
@@ -169,6 +185,7 @@ function movePanes(
     if (!stream || !dw) continue
     const scale = Number(stream.style.zoom) || 1
     if (feedBox && extra > 0) {
+      if (timing === reveal || timing === slide) scrollPositions.set(list, list.scrollTop)
       // Preserve enough room for both edges of a shrinking list. Only the
       // viewport changes size when the animation ends, never the text column.
       const column = { width: getComputedStyle(stream).width }
@@ -206,6 +223,10 @@ function movePanes(
       : timing
   for (const [el, frames] of effects)
     running.add(el.animate(frames, { ...motion, fill: 'backwards' }))
+  // WebKit sometimes clamps scrollTop to the shorter history while applying
+  // the temporary wider frame. Restore the final anchor before the first paint.
+  for (const [list, top] of scrollPositions)
+    if (list.scrollTop !== top) list.scrollTop = top
 }
 
 export function useWorkspaceMotion(

@@ -2,7 +2,7 @@ import { tr } from './i18n.ts'
 import { BackChevron } from './BackChevron'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
-import { HardDrive, Info, Palette } from 'lucide-react'
+import { Bell, Smartphone, Network, HardDrive, Info, Palette } from 'lucide-react'
 import { GroupedSection } from '@/components/macos/grouped-section'
 import { SettingsRow } from '@/components/macos/settings-row'
 import { Button } from '@/components/ui/button'
@@ -11,7 +11,10 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 
 const sections = [
   { id: 'view', get label() { return tr('appearance') }, icon: Palette },
+  { id: 'notifications', get label() { return tr('notifications') }, icon: Bell },
+  { id: 'devices', get label() { return tr('devices') }, icon: Smartphone },
   { id: 'storage', get label() { return tr('storage') }, icon: HardDrive },
+  { id: 'connection', get label() { return tr('connection') }, icon: Network },
   { id: 'about', get label() { return tr('about') }, icon: Info },
 ] as const
 export type SectionId = (typeof sections)[number]['id']
@@ -67,7 +70,8 @@ function PhoneHeading({ label, back }: { label?: string; back: () => void }) {
 }
 
 type Props = {
-  showStorage: boolean
+  showPairing?: boolean
+  matrixSession: boolean
   parent?: boolean
   narrow: boolean
   selected: SectionId | 'settings'
@@ -79,7 +83,8 @@ type Props = {
 }
 export function SettingsLayout({
   narrow,
-  showStorage,
+  showPairing,
+  matrixSession,
   parent,
   selected,
   select,
@@ -88,7 +93,18 @@ export function SettingsLayout({
   logout,
   children,
 }: Props) {
-  const items = sections.filter(s => showStorage || s.id !== 'storage')
+  // The desktop dialog lives in a portal. Mark its background directly
+  // so mutating a chat never needs a document-wide :has() check.
+  useLayoutEffect(() => {
+    if (narrow) return
+    const root = document.getElementById('root')
+    root?.setAttribute('data-settings-open', '')
+    return () => root?.removeAttribute('data-settings-open')
+  }, [narrow])
+  const items = sections.filter(
+    (s) => (showPairing || s.id !== 'devices') &&
+      (matrixSession || (s.id !== 'notifications' && s.id !== 'storage' && s.id !== 'connection')),
+  )
   const active = items.find((item) => item.id === selected)
   if (narrow)
     return (

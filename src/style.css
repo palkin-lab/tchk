@@ -197,6 +197,7 @@ time {
 .avatar-news,
 .avatar-alerting,
 .avatar-saved,
+.avatar-primary,
 .avatar-editor {
   background: var(--primary);
   color: var(--primary-foreground);
@@ -569,7 +570,7 @@ article {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
 }
 audio {
   max-width: 100%;
@@ -1037,9 +1038,6 @@ audio {
   max-height: none;
   aspect-ratio: auto;
 }
-.album-image:not([data-span='6']) .picture img {
-  object-fit: cover;
-}
 .wave-window {
   min-width: 0;
   width: 0;
@@ -1050,6 +1048,7 @@ audio {
   mask-image: linear-gradient(to right, transparent, black 8px, black calc(100% - 7px), transparent);
 }
 .wave-window .wave {
+  position: relative;
   display: block;
   max-width: none;
   height: 100%;
@@ -1587,8 +1586,9 @@ audio {
 @media (hover: hover) {
   .sidebar-actions button:hover { background: var(--fill) }
 }
+.workspace { --panel-curve: 24px; }
 .workspace:not(.narrow) .contacts {
-  border-radius: 21px;
+  border-radius: var(--panel-curve);
   padding-block: 5px;
 }
 .chat .island-head {
@@ -1903,7 +1903,7 @@ audio {
 .multi .chat {
   --edge: 7px;
   --header-inset: var(--edge);
-  --curve: 15px;
+  --curve: var(--panel-curve);
 }
 .multi .chat-grid {
   padding: 0 8px 8px;
@@ -2219,6 +2219,9 @@ audio {
   flex: none;
   height: var(--head-h, 0px);
 }
+/* The animated dock inset belongs to the viewport and scrollbar only.
+   Do not propagate every intermediate value into the message history. */
+.chat .feed > .stream { --dock-h: 0px; }
 /* Padding also notifies the viewport ResizeObserver when the editor grows. */
 .chat [data-slot='scroll-area'] > .feed {
   padding-bottom: var(--dock-h, 0px);
@@ -2488,46 +2491,23 @@ audio {
   display: none;
 }
 
-/* Keep one pin button and the original stacked layout on phones.
-   Let the header and the pin share column sizes when the pane is wide. */
-@supports (grid-template-columns: subgrid) {
-  @media (min-width: 768px) and (pointer: fine), (min-width: 960px) {
-    @container (min-width: 704px) {
-      .chat-head:has(> .pinned) {
-        display: grid;
-        grid-template-columns: minmax(0, auto) minmax(220px, 1fr) auto auto;
-      }
-      .chat-head:has(> .pinned) > .island-head {
-        grid-area: 1 / 1 / 2 / -1;
-        display: grid;
-        grid-template-columns: subgrid;
-        column-gap: 0;
-        align-items: stretch;
-      }
-      .chat-head:has(> .pinned) .who {
-        grid-column: 1;
-        max-width: 41cqi;
-      }
-      .chat-head:has(> .pinned) .quota-block {
-        grid-column: 3;
-        margin-right: 9px;
-      }
-      .chat-head:has(> .pinned) .chat-tools {
-        grid-column: 4;
-      }
-      .chat-head > .pinned {
-        grid-area: 1 / 2;
-        margin: var(--header-inset) 9px var(--edge);
-        padding-block: 6px;
-        align-self: stretch;
-        overflow: hidden;
-      }
-      .chat-head > .search {
-        grid-column: 1 / -1;
-      }
-    }
-  }
+/* Place the same button in the measured gap. The regular second row is
+   the fallback when the controls fill the header. */
+.chat-head, .chat .island-head { position:relative }
+.chat-head > .pinned[data-inline] {
+  position:absolute;
+  left:var(--pin-left);
+  top:var(--pin-top);
+  margin:0;
+  width:var(--pin-width);
+  height:var(--pin-height);
+  min-height:0;
+  padding:4px 13px;
+  gap:10px;
+  overflow:hidden;
 }
+.chat-head > .pinned b {width:max-content;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-head > .pinned[data-inline] :is(b,small) {font-size:13px;line-height:17px}
 .file-target {
   position: absolute;
   inset: 8px;
@@ -2776,17 +2756,17 @@ audio {
 
 /* Desktop settings live in a portal outside #root. Blur the workspace as
    one layer instead of resampling all the glass behind a full-screen overlay. */
-body:has([data-settings-window]) #root {
+#root[data-settings-open] {
   filter: blur(6px);
 }
-body:has([data-settings-window]) #root *,
-body:has([data-settings-window]) #root *::before,
-body:has([data-settings-window]) #root *::after {
+#root[data-settings-open] *,
+#root[data-settings-open] *::before,
+#root[data-settings-open] *::after {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  body:has([data-settings-window]) #root { filter: none }
+  #root[data-settings-open] { filter: none }
 }
 
 .chat .compose-field[data-reply='true'] {
@@ -2795,7 +2775,6 @@ body:has([data-settings-window]) #root *::after {
 }
 .chat .compose-field[data-reply='true'] > textarea {
   background: transparent;
-  padding-left: var(--quote-inset);
 }
 .chat .compose-field { --quote-inset: 15px; }
 @container (max-width: 550px) {
@@ -2916,7 +2895,7 @@ body:has([data-settings-window]) #root *::after {
   display:block;
   object-fit:cover;
 }
-.compose-field .file-tray [data-files='1'] img {object-fit:contain}
+.compose-field .file-tray [data-files='1'] img {object-fit:cover}
 @container (max-width:550px) {
   .compose-field .file-tray [data-files] {width:min(100%,280px)}
   .compose-field .file-tray [data-files='1'] {--photo-h:clamp(70px,11dvh,96px)}
@@ -3190,11 +3169,13 @@ body:has([data-settings-window]) #root *::after {
 .narrow .contacts [data-recent] { --row-cover: var(--bg) }
 .contacts { overflow-anchor: none }
 
-/* Upload status lives inside the preview, never in a resizing progress row. */
+/* Keep transfer progress in the existing summary line. */
 .chat .compose-field .file-tray .draft-summary {
  display:flex;align-items:baseline;gap:9px;font-size:12px;color:var(--dim);margin:0 0 7px;
 }
-.draft-summary b{font-size:13px;color:var(--ink);font-weight:600}
+.draft-summary b{font-size:13px;color:var(--ink);font-weight:600;flex:none}
+.draft-summary .draft-size{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.draft-summary .draft-progress{margin-inline-start:auto;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink);flex:none}
 .chat .file-tray .upload-notice{display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:6px}
 .chat .compose-field .file-tray [role=status].sr-only{padding:0;overflow:hidden;border:0;position:absolute}
 .chat .compose-field .file-tray[data-grid] [data-files]{
@@ -3210,16 +3191,16 @@ body:has([data-settings-window]) #root *::after {
 .file-symbol b{font-size:9px;line-height:1;font-weight:700}
 .file-symbol svg{width:clamp(17px,5cqi,27px);height:auto}
 .chat .file-tray .attachment .draft-video{margin:0}
-.chat .compose-field .file-tray .attachment[data-type] > button.upload-badge.draft-remove {
+.chat .compose-field .file-tray .attachment[data-type] button.upload-badge.draft-remove {
  position:absolute;display:grid;place-items:center;left:50%;top:50%;right:auto;bottom:auto;
  transform:translate(-50%,-50%);width:44px;height:44px;border:0;border-radius:50%;
  background:transparent;color:white;padding:0;opacity:1;cursor:pointer;touch-action:manipulation;
 }
-.chat .compose-field .file-tray .attachment[data-type] > button.upload-badge.draft-remove:disabled{pointer-events:none}
-.chat .compose-field .file-tray .attachment[data-type] > button.upload-badge.draft-remove:is([data-state=waiting],[data-state=failed]){
+.chat .compose-field .file-tray .attachment[data-type] button.upload-badge.draft-remove:disabled{pointer-events:none}
+.chat .compose-field .file-tray .attachment[data-type] button.upload-badge.draft-remove:is([data-state=waiting],[data-state=failed]){
  left:calc(100% - 14px);top:14px;width:28px;height:28px;
 }
-.chat .compose-field .file-tray .attachment[data-type] > button.upload-badge.draft-remove[data-state=done]{
+.chat .compose-field .file-tray .attachment[data-type] button.upload-badge.draft-remove[data-state=done]{
  left:calc(100% - 12px);top:calc(100% - 12px);width:26px;height:26px;
 }
 .chat .compose-field .file-tray .attachment .upload-badge.draft-remove svg{grid-area:1/1;pointer-events:none}
@@ -3319,7 +3300,7 @@ body:has([data-settings-window]) #root *::after {
   .video-download, .video-download svg { transition: none; animation: none; }
 }
 
-/* Fetch reports completion only. Indicate activity until the server responds. */
+/* Keep moving while the byte count is unknown or Matrix is confirming. */
 .upload-badge[data-pending] .upload-glyph g circle:last-child { stroke-dashoffset: 70 }
 @media (prefers-reduced-motion: no-preference) {
   .upload-badge[data-pending] .upload-glyph g {
@@ -3424,3 +3405,69 @@ body:has([data-settings-window]) #root *::after {
 }
 .draft-video video {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .draft-video svg {position:relative;color:white;background:#141420a6;border-radius:50%;padding:4px;box-sizing:content-box}
+
+/* The grid owns space. Each keyed preview owns a separate crop window. */
+.file-tray .draft-window {
+  position:absolute; inset:0; overflow:hidden; border-radius:inherit;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--bg);
+}
+.file-tray:not([data-grid]) .draft-window {border-radius:6px}
+.chat .compose-field:is([data-tray-moving], [data-reply-moving]) {isolation:isolate}
+.chat .compose-field[data-reply-moving],
+.chat .compose-field[data-tray-moving],
+.chat .compose-field[data-tray-moving] > textarea {
+  background:transparent!important;box-shadow:none!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+.chat .compose-field[data-reply-moving]::before {
+  content:"";
+  height:var(--control);
+  clip-path:inset(50% -28px -28px);
+}
+.chat .compose-field .reply-plate { top:0 }
+.chat .compose-field[data-reply-moving]::before,
+.chat .compose-field .reply-plate,
+.chat .compose-field .tray-plate {
+  position:absolute; bottom:0; left:0; width:100%; pointer-events:none;
+  border-radius:calc(var(--control) / 2); z-index:-1;
+  background:var(--glass-bg,var(--card));box-shadow:var(--glass-shadow);
+  backdrop-filter:var(--glass-filter,none);-webkit-backdrop-filter:var(--glass-filter,none)
+}
+.chat .compose-field[data-reply-moving]:has(textarea:focus)::before,
+.chat .compose-field[data-reply-moving]:has(textarea:focus) .reply-plate,
+.chat .compose-field[data-tray-moving]:focus-within .tray-plate {
+  box-shadow:0 0 0 1px var(--input-ring,var(--ring)),0 4px 16px -3px rgb(0 0 0 / 6%)
+}
+.chat .compose-field[data-tray-moving=free] .file-tray [data-files],
+.chat .compose-field[data-tray-moving=free] .file-tray [data-files] > .attachment[data-type] {
+  overflow:visible; background:transparent
+}
+.tray-out {position:absolute;border-radius:10px;overflow:hidden;background:var(--bg);pointer-events:none}
+.tray-out img {display:block;width:100%;height:100%;object-fit:cover}
+.chat .tray-out .file-symbol {width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:color-mix(in srgb,currentColor 16%,var(--card))}
+
+/* Wider phone and tablet layouts can leave unused space behind the name.
+   Keep the Back and More controls at the sides and measure the natural name. */
+@container (min-width:480px) {
+  .narrow .chat-head:has(> .pinned) .island-head .who { flex:0 1 auto }
+  .narrow .chat-head:has(> .pinned) .island-head .chat-tools { margin-left:auto }
+}
+/* With a quote or files, keep the preview width during recording, pause,
+   and resume. Only the audio controls transition in the bottom row. */
+.chat footer > .recorder[data-mode]:not([inert]):has(> :is(.quote,.file-tray)) {
+  animation:none;
+  margin-left:calc(var(--control) + 9px);
+}
+@container (max-width:550px) {
+  .chat footer > .recorder[data-mode]:not([inert]):has(> :is(.quote,.file-tray)) {
+    margin-left:calc(var(--control) + 7px);
+  }
+}
+.narrow .chat footer > .recorder[data-mode]:not([inert]):has(> :is(.quote,.file-tray)) {
+  margin-left:calc(var(--control) + var(--edge));
+}
+.chat .composer > .voice-draft:has(> :is(.quote,.file-tray)) {
+  animation:none;
+  margin-left:0;
+}

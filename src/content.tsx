@@ -1,3 +1,5 @@
+import { animateTray, beforeTray } from './tray-motion'
+import { revealReply } from './reply-motion'
 import { onPhone } from './mobile-flight'
 import { DocumentItem } from './DocumentItem'
 import { tr, ui } from './i18n.ts'
@@ -9,6 +11,8 @@ import { flushSync } from 'react-dom'
 import { prepareCodeBlocks, copyCode } from './code-copy'
 import { prepareTables, TableViewer, useChatTables, type ChatTable } from './chat-tables'
 import { DraftUploads, type UploadState } from './draft-uploads'
+import { ask } from './panels'
+import { useCommands } from './useCommands'
 import { editorHeight } from './editor-height'
 import { ComposeIcon } from './MicroMotion'
 import { RecordingWave, sampleMs, type Signal } from './RecordingWave'
@@ -111,6 +115,8 @@ function messagePreview(el: HTMLElement) {
       end -= size
       continue
     }
+    // Never copy a truncated snippet as though it were the whole value.
+    n.parentElement?.closest('code')?.setAttribute('data-truncated', '')
     const tail = document.createRange()
     tail.setStart(n, end)
     tail.setEnd(copy, copy.childNodes.length)
@@ -368,9 +374,9 @@ type Props = {
   fileReceiver: React.Ref<FileReceiver>
   c: Client
   r: Room
-  quote: string
+  selectReply: React.Ref<(id: string) => void>
   hideQuote: boolean
-  showQuote: () => void
+  showQuote: (id: string) => void
   reply: (id: string) => void
   previewText: (txn: string, content: Content, box: DOMRect) => void
   beginAttachments: (files: Attachment[], field: HTMLElement) => (ok: boolean) => void
@@ -380,7 +386,7 @@ type Props = {
 export function Composer({
   c,
   r,
-  quote,
+  selectReply,
   hideQuote,
   showQuote,
   reply,
@@ -391,8 +397,20 @@ export function Composer({
   fileReceiver,
 }: Props) {
   const store = c.prefix + r.key + ':draft'
-  const [text, write] = useState(() => c.storage.getItem(store) || ''),
-    [files, attach] = useState<Attachment[]>([]),
+  // Selecting a reply changes the composer only. The timeline and header
+  // must not rebuild for each click or swipe. Restore when remounted.
+  const [quote, select] = useState(() => c.storage.getItem(c.prefix + r.key + ':quote') || '')
+  useImperativeHandle(selectReply, () => select, [])
+  // The native editor owns character edits. The render snapshot only drives
+  // buttons, commands and changes made outside the textarea.
+  const [draft, renderDraft] = useState(() => ({ text: c.storage.getItem(store) || '' }))
+  const text = draft.text
+  const currentText = useRef(text)
+  function write(value: string) {
+    currentText.current = value
+    renderDraft({ text: value })
+  }
+  const [files, attach] = useState<Attachment[]>([]),
     [progress, report] = useState('')
   const a = files[0]
   const [mode, record] = useState(''),
@@ -472,15 +490,22 @@ export function Composer({
   // copy of the label remains while the field returns to its original height.
   const [closing, setClosing] = useState('')
   const replyRow = useRef<HTMLDivElement>(null)
-  const rowMotion = useRef<Animation | undefined>(undefined)
+  const rowMotion = useRef<ReturnType<typeof revealReply> | undefined>(undefined)
   const rowProgress = useRef(quote ? 1 : 0)
+  const pendingTray = useRef<ReturnType<typeof beforeTray>>(undefined)
+  const stopTray = useRef<() => void>(() => {})
+  function measureTray() {
+    pendingTray.current = beforeTray(fieldRef.current)
+    stopTray.current()
+    rowMotion.current?.finish()
+  }
   function dismissReply() {
     if (replyRow.current && !matchMedia('(prefers-reduced-motion: reduce)').matches)
       setClosing(quote)
     reply('')
   }
   useLayoutEffect(() => {
-    if (closing && (quote || mode || hasVoice || hideQuote || sending)) {
+    if (closing && (quote || hideQuote || sending)) {
       setClosing('')
       return
     }
@@ -493,28 +518,20 @@ export function Composer({
       if (closing) setClosing('')
       return
     }
-    const height = parseFloat(getComputedStyle(row).height)
-    const margin = parseFloat(getComputedStyle(row).marginBottom)
-    const at = (v: number) => ({
-      marginBottom: (v * (height + margin) - height) + 'px',
-      opacity: v,
-      clipPath: 'inset(0 0 ' + (100 * (1 - v)) + '%)',
-    })
-    const motion = row.animate([at(start), at(end)], {
-      id: 'reply-height', duration: 180, easing: 'cubic-bezier(.333333,1,.666667,1)',
-      fill: 'both',
-    })
+    stopTray.current()
+    const motion = revealReply(row, start, end)
     rowMotion.current = motion
-    motion.onfinish = () => {
-      if (closing) setClosing('')
-      else motion.cancel()
+    motion.main.onfinish = () => {
+      // Keep the collapsed visual state until React removes the closing row.
+      if (closing) return setClosing('')
+      motion.cancel()
       rowMotion.current = undefined
     }
     return () => {
       if (rowMotion.current !== motion) return
-      const progress = motion.effect?.getComputedTiming().progress ?? 1
+      const progress = motion.main.effect?.getComputedTiming().progress ?? 1
       rowProgress.current = start + (end - start) * progress
-      motion.onfinish = null
+      motion.main.onfinish = null
       motion.cancel()
       rowMotion.current = undefined
     }
@@ -527,6 +544,7 @@ export function Composer({
     }
   }, [quote])
   const sendingText = useRef(false)
+  const inputFrame = useRef(0)
   const fitEditor = useRef<((joined: boolean) => void) | null>(null)
   useLayoutEffect(() => {
     const editor = box.current
@@ -538,6 +556,8 @@ export function Composer({
       sendingText.current = false
     }
     return () => {
+      cancelAnimationFrame(inputFrame.current)
+      inputFrame.current = 0
       fitEditor.current = null
       height.dispose()
     }
@@ -546,9 +566,21 @@ export function Composer({
     // Native typing already set value. Reflect only external edits (restore,
     // commands, send, retry) without React rewriting the textarea's text node.
     const editor = box.current
-    if (editor && editor.value !== text) editor.value = text
+    const value = currentText.current
+    if (editor && editor.value !== value) editor.value = value
+    if (inputFrame.current) {
+      cancelAnimationFrame(inputFrame.current)
+      inputFrame.current = 0
+    }
     fitEditor.current?.(!!quote)
-  }, [text, mode, hasVoice, offerVoice, quote, hideQuote, hasFiles, splitDraft])
+  }, [draft, mode, hasVoice, offerVoice, quote, hideQuote, hasFiles, splitDraft])
+  useLayoutEffect(() => {
+    const snapshot = pendingTray.current
+    pendingTray.current = undefined
+    const cancel = animateTray(fieldRef.current, snapshot)
+    stopTray.current = cancel
+    return cancel
+  }, [files, mode, sending])
   useEffect(() => {
     if (mode || sending || a || failure) blockers.add(r.key)
     return () => {
@@ -584,7 +616,7 @@ export function Composer({
     }
   }
   async function begin() {
-    if (guard.current || mode || text.trim() || releaseMic.current) return
+    if (guard.current || mode || currentText.current.trim() || releaseMic.current) return
     if (occupied) return toast.error(tr('micInUse'))
     const previous = a?.voiceParts ?? []
     const offset = previous.reduce((sum, part) => sum + part.duration, 0)
@@ -743,10 +775,26 @@ export function Composer({
       record('stop')
     }
   }
+  const agent = !!r.profile.commands && r !== c.saved && !r.readOnly
+  const suggestions = useCommands(
+    box, text, agent && !a && !mode && !sending && !quote, change,
+  )
+  const confirmingCommand = useRef(false)
   const micAvailableAt = useRef(0)
   async function send() {
-    if (guard.current || mode || !ready) return
-    const b = text.trim()
+    if (guard.current || confirmingCommand.current || mode || !ready) return
+    const original = currentText.current
+    const b = original.trim()
+    if (agent && /^[!/](new|clear|handoff|ateam|stop|cancel|compact|model|esc)\b/i.test(b)) {
+      confirmingCommand.current = true
+      try {
+        const ok = await ask(r.name + ' · ' + b.slice(0, 45) + '\n' + tr('commandWarning'))
+        if (!ok || !box.current || box.current.value.trim() !== b) return
+      } finally {
+        confirmingCommand.current = false
+      }
+    }
+    stopTray.current()
     rowMotion.current?.finish()
     if (closing) setClosing('')
     // An immediate confirmation can turn the send button into the mic between taps.
@@ -817,7 +865,7 @@ export function Composer({
         attach(pending)
         change('')
         reply('')
-      } else write(text)
+      } else write(original)
       if (e instanceof DOMException && e.name === 'AbortError') {
         fail(tr('stoppedUpload') + pending.length)
         return
@@ -856,6 +904,7 @@ export function Composer({
             ? 'm.video'
             : 'm.file'),
     }))
+    measureTray()
     attach((old) => [
       ...old.map((item) => ({ ...item, group: undefined })),
       ...more,
@@ -889,10 +938,32 @@ export function Composer({
     updateDraft(field.value)
   }
   function updateDraft(value: string) {
-    if (!guard.current) change(value)
-    else {
+    const previous = currentText.current
+    // Preserve the full state transition when controls, command suggestions
+    // or the next draft during a pending send can change.
+    if (guard.current) {
       setFollowing(value)
       write(value)
+      return
+    }
+    if (agent && value.startsWith('/')) suggestions.suggest()
+    if (failure || sending || composingNext || previous.startsWith('/') ||
+        value.startsWith('/') || !!previous.trim() !== !!value.trim() ||
+        !!previous !== !!value) {
+      change(value)
+      return
+    }
+    // Persist every edit immediately, including changes made between frames.
+    // A delayed React render must never replace a newer native edit.
+    currentText.current = value
+    if (ticket.current) forget()
+    if (value) c.storage.setItem(store, value)
+    else c.storage.removeItem(store)
+    if (!inputFrame.current) {
+      inputFrame.current = requestAnimationFrame(() => {
+        inputFrame.current = 0
+        fitEditor.current?.(!!quote)
+      })
     }
   }
   function removeFile(item: Attachment) {
@@ -907,6 +978,7 @@ export function Composer({
       attach(batch.slice())
       return
     }
+    if (item.type !== 'm.audio') measureTray()
     attach((old) =>
       old.filter((x) => x !== item).map((x) => ({ ...x, group: undefined })),
     )
@@ -937,13 +1009,13 @@ export function Composer({
         />
       )
   const citation = (quote || closing) && !hideQuote ? (
-    <div className="quote" ref={mode || hasVoice ? undefined : replyRow} inert={!quote}>
+    <div className="quote" ref={replyRow} inert={!quote}>
       <Button
         variant="ghost"
         className={quote ? "quote-link origin" : "quote-exit origin"}
         title={tr('goToOriginal')}
         onMouseDown={(event) => event.preventDefault()}
-        onClick={showQuote}
+        onClick={() => showQuote(quote)}
       >
         {body(r.events.get(quote || closing)) || tr('original')}
       </Button>
@@ -993,7 +1065,7 @@ export function Composer({
             size="sm"
             disabled={!!a}
             onClick={() => {
-              const before = text
+              const before = currentText.current
               change(following.current)
               setFollowing(before)
               box.current?.focus({ preventScroll: true })
@@ -1128,10 +1200,15 @@ export function Composer({
                   {caption}
                 </div>
               )}
+              {suggestions.menu}
               <textarea
                 dir="auto"
+                {...suggestions.props}
                 ref={box}
-                onBlur={() => { if (composingNext) setComposingNext(false) }}
+                onBlur={() => {
+                  suggestions.props.onBlur?.()
+                  if (composingNext) setComposingNext(false)
+                }}
                 placeholder={
                   sending ? tr('nextMessage') : a ? tr('caption') : tr('message')
                 }
@@ -1140,6 +1217,7 @@ export function Composer({
                 onPaste={paste}
                 onChange={(e) => updateDraft(e.target.value)}
                 onKeyDown={(e) => {
+                  if (suggestions.keys(e)) return
                   if (
                     e.key === 'Enter' &&
                     !e.shiftKey &&

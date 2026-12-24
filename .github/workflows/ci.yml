@@ -75,6 +75,8 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - run: npm test
       - run: npm run test:locales
+      - run: npm run test:interface
+      - run: npm run test:composer
       - name: Package an explicitly requested release
         id: package
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v')

@@ -11,8 +11,10 @@ export function editorHeight(editor: HTMLTextAreaElement, track: HTMLElement) {
   probe.removeAttribute('name')
   probe.removeAttribute('placeholder')
   probe.inert = true
+  probe.setAttribute('aria-hidden', 'true')
+  probe.tabIndex = -1
   probe.style.cssText =
-    'position:absolute;visibility:hidden;left:0;top:0;height:0;overflow:hidden;pointer-events:none'
+    'position:absolute;visibility:hidden;left:0;top:0;height:0;overflow:hidden;pointer-events:none;contain:strict'
   let width = 0,
     target = 0,
     frame = 0,
@@ -62,13 +64,15 @@ export function editorHeight(editor: HTMLTextAreaElement, track: HTMLElement) {
     } else {
       // A taller box masks contraction. Only probe ambiguous edits, initial
       // layout, width changes and programmatic resets.
+      // Reuse the same inert node. Reattaching it for every Backspace
+      // can invalidate styles across all the open conversations.
+      if (!probe.parentNode) editor.parentElement!.append(probe)
       probe.value = value
-      editor.parentElement!.append(probe)
       const css = getComputedStyle(probe)
       minimum = parseFloat(css.minHeight)
       maximum = parseFloat(css.maxHeight)
       full = probe.scrollHeight + probe.offsetHeight - probe.clientHeight
-      probe.remove()
+      probe.value = ''
     }
     width = rect.width
     const next = Math.min(full, maximum)
@@ -88,6 +92,9 @@ export function editorHeight(editor: HTMLTextAreaElement, track: HTMLElement) {
     }
     const duration = sending && !editor.value ? sendTiming.collapse : 180
     const start = performance.now()
+    // Keep the first height write out of the input event. The existing
+    // scroll listener pins a short draft while the editor catches up.
+    if (fits && editor.scrollTop) editor.scrollTop = 0
     editor.style.overflowY = 'hidden'
     editor.addEventListener('scroll', pinTop)
     function step(now: number) {
@@ -95,11 +102,42 @@ export function editorHeight(editor: HTMLTextAreaElement, track: HTMLElement) {
       editor.style.height = next + (from - next) * (1 - t) ** 3 + 'px'
       if (t < 1) frame = requestAnimationFrame(step)
       else { stop(); scrollbar.sync() }
-      caret()
+      if (!fits || t === 1) caret()
     }
-    step(start)
+    frame = requestAnimationFrame(step)
   }
+  const pane = editor.closest<HTMLElement>('.chat')
+  // The grid has its final width immediately before its visual transition.
+  // Fit a non-empty draft here so a slow frame cannot leave the old line
+  // count on screen until after the 500 ms pane animation.
+  const fitGrid = () => {
+    if (editor.value && width !== editor.getBoundingClientRect().width) fit(false)
+  }
+  pane?.addEventListener('tchk:editor-width', fitGrid)
   let resize = 0
+  let waiting: Animation | undefined
+  let disposed = false
+  function queueResize() {
+    if (disposed || resize || waiting) return
+    resize = requestAnimationFrame(() => {
+      resize = 0
+      // A moving divider changes width on every frame. Fit the unchanged
+      // draft once at the settled width. New input still calls fit directly.
+      const move = pane?.getAnimations().find((a) =>
+        (a.id === 'fleet-layout' || a.id === 'fleet-size' || a.id === 'sidebar-slide') &&
+        (a.playState === 'running' || a.pending))
+      if (move) {
+        waiting = move
+        const resume = () => {
+          waiting = undefined
+          queueResize()
+        }
+        void move.finished.then(resume, resume)
+        return
+      }
+      if (width !== editor.getBoundingClientRect().width) fit(false)
+    })
+  }
   const observer = new ResizeObserver(() => {
     // Defer width-driven reflow until WebKit has finished measuring the dock.
     const nextWidth = editor.getBoundingClientRect().width
@@ -110,17 +148,17 @@ export function editorHeight(editor: HTMLTextAreaElement, track: HTMLElement) {
       width = nextWidth
       return
     }
-    resize = requestAnimationFrame(() => {
-      resize = 0
-      if (width !== editor.getBoundingClientRect().width) fit(false)
-    })
+    queueResize()
   })
   observer.observe(editor)
   return {
     fit: (sending: boolean, immediate = false) => fit(!immediate, sending),
     dispose() {
+      disposed = true
+      pane?.removeEventListener('tchk:editor-width', fitGrid)
       cancelAnimationFrame(resize)
       observer.disconnect()
+      probe.remove()
       scrollbar.dispose()
       stop()
     },

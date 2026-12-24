@@ -147,9 +147,15 @@ try {
       await p.getByText(/Неверные данные/).waitFor()
       assert.equal(await password.inputValue(), '')
       a.mode = 'normal'
+      const remember = p.getByRole('checkbox', { name: /Сохранять вход/ })
+      assert.equal(await remember.count(), 0)
       await submit()
-      const editor = p.locator('.chat:visible textarea')
+      const editor = p.locator('.chat:visible textarea:not([inert])')
       await editor.fill('Черновик A')
+      await p.evaluate(() => sessionStorage.clear())
+      await p.reload()
+      await editor.waitFor()
+      assert.equal(await editor.inputValue(), 'Черновик A')
       a.mode = 'outage'
       await p.reload()
       await p.getByText('Не удалось открыть чаты').waitFor()
@@ -161,7 +167,7 @@ try {
         await p.evaluate(() =>
           JSON.stringify(localStorage).includes('Черновик A'),
         ),
-        false,
+        true,
       )
       servers = [second]
       await p.reload()
@@ -174,6 +180,7 @@ try {
         false,
       )
       await next.click()
+      assert.equal(await remember.count(), 0)
       await submit()
       await editor.waitFor()
       assert.equal(await editor.inputValue(), '')
@@ -189,6 +196,8 @@ try {
         ),
         null,
       )
+      await p.reload()
+      await next.waitFor()
       assert.deepEqual(problems, [])
       console.log(engine.name(), 'Matrix session checks passed')
     } finally {

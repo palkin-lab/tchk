@@ -6,10 +6,16 @@ export function editorScroll(editor: HTMLTextAreaElement, track: HTMLElement) {
   let timer = 0, frame = 0, grab = 0
   function draw() {
     frame = 0
+    // Avoid forcing layout for a hidden scrollbar on every animated line.
+    if (editor.style.overflowY === 'hidden') {
+      if (!track.hidden) track.hidden = true
+      return
+    }
     const height = editor.clientHeight
     const full = editor.scrollHeight
     const range = full - height
-    track.hidden = range < 2 || !height || editor.style.overflowY === 'hidden'
+    const hidden = range < 2 || !height
+    if (track.hidden !== hidden) track.hidden = hidden
     if (track.hidden) return
     const size = Math.min(height, Math.max(24, height * height / full))
     const position = Math.min(1, Math.max(0, editor.scrollTop / range))

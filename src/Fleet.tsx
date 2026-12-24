@@ -1,3 +1,4 @@
+import { WhenCollapsed } from './sidebar'
 import { tr } from './i18n.ts'
 import {
   ChevronDown,
@@ -7,8 +8,6 @@ import {
   Plus,
   X,
   PanelLeft,
-  Maximize2,
-  Minimize2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -18,7 +17,65 @@ import {
   DropdownMenuItem,
   DropdownMenuCheckItem,
 } from '@/components/ui/dropdown-menu'
-import type { Room } from './matrix'
+import type { Room, Status } from './matrix'
+
+import { LimitMeter } from '@/components/macos/activity-rings'
+
+// Ignore personal notes and the read-only alert feed. An unknown account
+// must never make two agents look as though they share the same budget.
+export function commonLimits(rooms: Room[], keys: string[]) {
+  const agents = rooms.filter(
+    (r) => keys.includes(r.key) && r.role !== 'saved' && !r.readOnly,
+  )
+  const first = agents[0]?.status
+  if (
+    !first?.quotaGroup ||
+    !first.limits?.length ||
+    agents.some((r) => r.status.quotaGroup !== first.quotaGroup)
+  )
+    return
+  return first.limits
+}
+function FleetLimits({ limits }: { limits: NonNullable<Status['limits']> }) {
+  return (
+    <div role="group"
+      className="fleet-island shared-quota"
+      data-count={limits.length}
+      title={tr('sharedLimits')}
+      aria-label={
+        tr('sharedUsed') +
+        limits
+          .map(
+            (q) =>
+              q.used +
+              tr('percentOver') +
+              (q.minutes === 10080
+                ? tr('weekPeriod')
+                : q.minutes === 300
+                  ? tr('fiveHourPeriod')
+                  : q.minutes + tr('minutes')),
+          )
+          .join(', ')
+      }
+    >
+      {limits.map((q, i) => (
+        <LimitMeter
+          key={i}
+          label={
+            q.minutes === 10080
+              ? tr('week')
+              : q.minutes === 300
+                ? tr('session')
+                : tr('limit')
+          }
+          pct={q.used}
+          index={i}
+          className="min-w-0 flex-1"
+        />
+      ))}
+    </div>
+  )
+}
 
 const FLEET_LAYOUTS = {
   grid: { get label() { return tr('grid') } },
@@ -111,8 +168,7 @@ export function FleetControls({
   active,
   activate,
   showList,
-  full,
-  expand,
+  shared,
   status,
 }: {
   rooms: Room[]
@@ -125,8 +181,7 @@ export function FleetControls({
   active: string
   activate: (k: string) => void
   showList?: () => void
-  full: boolean
-  expand: (full: boolean) => void
+  shared?: Status["limits"]
   status?: string
 }) {
   const rest = rooms.filter((r) => !keys.includes(r.key))
@@ -193,21 +248,22 @@ export function FleetControls({
       </div>
     )
 
-  const fullLabel = full ? tr('exitFullscreen') : tr('fullscreen')
   return (
     <div className="bar fleet-bar">
       {showList && (
-        <div className="fleet-island">
-          <Button
-            variant="ghost"
-            size="icon"
-            title={tr('showChats')}
-            aria-label={tr('showChats')}
-            onClick={showList}
-          >
-            <PanelLeft />
-          </Button>
-        </div>
+        <WhenCollapsed>
+          <div className="fleet-island">
+            <Button
+              variant="ghost"
+              size="icon"
+              title={tr('showChats')}
+              aria-label={tr('showChats')}
+              onClick={showList}
+            >
+              <PanelLeft />
+            </Button>
+          </div>
+        </WhenCollapsed>
       )}
       <div className="fleet-island">
         <h2>{tr('panel')}</h2>
@@ -218,20 +274,9 @@ export function FleetControls({
         onLayout={arrange}
         cols={cols}
       />
+      {shared && <FleetLimits limits={shared} />}
       <div className="fleet-island fleet-actions">
         {addChat}
-      </div>
-      <div className="fleet-island">
-        <Button
-          variant="ghost"
-          size="icon"
-          title={fullLabel}
-          aria-label={fullLabel}
-          aria-pressed={full}
-          onClick={() => expand(!full)}
-        >
-          {full ? <Minimize2 /> : <Maximize2 />}
-        </Button>
       </div>
     </div>
   )
