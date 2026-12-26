@@ -9,7 +9,8 @@
   <a href="#как-появился-мессенджер-тчк">История</a> ·
   <a href="#попробуйте-тчк">Демо</a> ·
   <a href="./docs/INSTALL.md">Установка</a> ·
-  <a href="./README.en.md">English</a>
+  <a href="./README.en.md">English</a> ·
+  <a href="./README.es.md">Español</a>
 </p>
 
 <details>

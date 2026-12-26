@@ -9,7 +9,8 @@
   <a href="#why-i-built-dot">Story</a> ·
   <a href="#try-dot">Demo</a> ·
   <a href="./docs/INSTALL.md">Setup (RU)</a> ·
-  <a href="./README.md">Русский</a>
+  <a href="./README.md">Русский</a> ·
+  <a href="./README.es.md">Español</a>
 </p>
 
 <details>
