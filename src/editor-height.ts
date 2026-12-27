@@ -141,7 +141,12 @@ export function editorHeight(editor: HTMLTextAreaElement, track: HTMLElement) {
   const observer = new ResizeObserver(() => {
     // Defer width-driven reflow until WebKit has finished measuring the dock.
     const nextWidth = editor.getBoundingClientRect().width
-    if (resize || width === nextWidth) return
+    if (resize) return
+    if (width === nextWidth) {
+      // A shorter pane may change the caption cap without changing its width.
+      if (editor.value && editor.style.overflowY !== 'hidden') scrollbar.sync()
+      return
+    }
     // An empty composer cannot wrap. Avoid inserting and measuring a clone
     // for every frame of a panel resize.
     if (!editor.value && target && width && nextWidth) {

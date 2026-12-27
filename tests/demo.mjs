@@ -115,7 +115,12 @@ try {
           await developer
             .getByRole('button', { name: 'Отправить', exact: true })
             .click()
-          const file = developer.locator('.download[title="example.txt"]')
+          // The send animation briefly paints an inert copy over the card.
+          // Only the message in the timeline is a download target.
+          const file = developer.locator('article .download[title="example.txt"]')
+          await expect(file).toHaveCount(1)
+          await expect(developer.locator('.photo-flight')).toHaveCount(0)
+          await expect(developer.locator('.download[title="example.txt"]')).toHaveCount(1)
           await expect(file.locator('.file-symbol b')).toHaveText('TXT')
           const icon = file.locator('.document-icon')
           const action = icon.locator('.document-action')

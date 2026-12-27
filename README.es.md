@@ -105,7 +105,7 @@ Puedes cambiar el idioma de la interfaz en **Ajustes → Apariencia → Idioma �
 
 En la pantalla de bienvenida, elige un servidor Matrix de confianza e inicia sesión con tu contraseña. Si estás en la demo, vuelve a esa pantalla desde **Ajustes → Conectar a Matrix**. DOT abre las salas que ya tienes. Tendrás que conectar los agentes a esas salas por separado.
 
-[Cambios en la versión 0.4.174 (en ruso)](./docs/releases/0.4.174.md) · [Matrix y servicios opcionales (en ruso)](./docs/INSTALL.md)
+[Cambios en la versión 0.4.175](./docs/releases/0.4.175.md) · [Matrix y servicios opcionales (en ruso)](./docs/INSTALL.md)
 
 > **Versión preliminar.** DOT bloquea el acceso a las salas cifradas porque todavía no admite el cifrado de extremo a extremo. Usa datos de prueba. Si compartes el dispositivo con otras personas, cierra la sesión de Matrix desde Ajustes para borrar los archivos multimedia de la caché.
 

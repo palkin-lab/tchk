@@ -16,7 +16,7 @@ a {
   cursor: pointer;
   touch-action: manipulation;
 }
-.workspace {
+.workspace, .chat-popup {
   --bg: var(--grouped);
   --ink: var(--foreground);
   --workspace-inset: 8px;
@@ -30,6 +30,8 @@ a {
   --reply-contour: rgb(0 0 0 / 46%);
   --mine: #dedee6;
   --mine-text: #101012;
+}
+.workspace {
   scrollbar-color: var(--ring) transparent;
   height: 100vh;
   height: 100dvh;
@@ -39,7 +41,7 @@ a {
   font-size: 15px;
   line-height: 1.35;
 }
-.dark .workspace {
+.dark .workspace, .dark .chat-popup {
   --glass-fill: 70%;
   --glass-border: rgb(255 255 255 / 16%);
   --glass-focus: rgb(255 255 255 / 32%);
@@ -316,15 +318,32 @@ header > button:not(.identity, .quota-block),
   padding-left: 12px;
   gap: 1px;
 }
-.pinned > span::before {
-  content: '';
+.chat .pinned svg.pin-index {
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 0 auto 0 -3px;
   margin-block: auto;
-  width: 3px;
-  height: 26px;
-  border-radius: 1.5px;
-  background: var(--soft);
+  width: 10px;
+  height: 35px;
+  fill: currentColor;
+  stroke: none;
+  overflow: hidden;
+  pointer-events: none;
+}
+.pin-window {
+  position: relative;
+  overflow: hidden;
+  mask-image: linear-gradient(transparent, #000 4px, #000 calc(100% - 4px), transparent);
+}
+.pin-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.pin-trail, .pin-trail .pin-row {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 .pinned b {
   font-size: 13px;
@@ -824,18 +843,25 @@ audio {
 .chat .float .jump-action[aria-hidden=true] { pointer-events: none; opacity: 0 }
 @media (prefers-reduced-motion: no-preference) {
   .chat .float .jump-action {
-    transition: opacity 180ms ease-out, transform 180ms ease-out;
+    transition: opacity 265ms ease-out, transform 265ms cubic-bezier(.2,.75,.2,1);
   }
-  .chat .float .jump-action[aria-hidden=true] { transform: translateY(7px) scale(.92) }
+  .chat .float .jump-action[aria-hidden=true] {
+    transform: translateY(23px);
+    transition-duration: 175ms;
+    transition-timing-function: ease-in;
+  }
   @starting-style {
-    .chat .float .jump-latest { opacity: 0; transform: translateY(7px) scale(.92) }
+    .chat .float .jump-latest { opacity: 0; transform: translateY(23px) }
   }
 }
 .jump-action svg {
   width: 21px;
   height: 21px;
 }
-.jump-action span {
+.jump-action > .jump-count {
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-align: center;
   position: absolute;
   top: -7px;
   right: -4px;
@@ -1123,7 +1149,6 @@ audio {
 @keyframes voice-hide { from { opacity:1 } to { opacity:0 } }
 @keyframes voice-flatten { to { transform:scaleY(.16) } }
 @keyframes voice-shrink { to { transform:scale(.72) } }
-@keyframes voice-show { from { opacity:0; transform:scale(.76) } to { opacity:1; transform:none } }
 .recorder .mic-request { justify-content: space-between; font-size: 14px; font-weight: 520 }
 .recorder .mic-request button:first-of-type { color: var(--ink) }
 .mic-wait-icon {
@@ -1517,7 +1542,6 @@ audio {
 
 @container (max-width: 340px) {
   .multi .chat header {
-    gap: 1px;
     padding-inline: 6px;
   }
   .multi .chat header .avatar {
@@ -1602,7 +1626,29 @@ audio {
 :where(.workspace:not(.narrow, .multi)) .chat .island-head {
   align-items: flex-start;
 }
+/* Menus render in a portal outside the chat. Base UI retains the popup
+   during its exit transition and computes the origin from the trigger. */
+.chat-popup[data-slot="dropdown-menu-content"] {
+  animation: none;
+  border-radius: 20px;
+  padding: 6px;
+  transform-origin: var(--transform-origin);
+}
+.chat-popup [data-slot="dropdown-menu-item"] { border-radius: 14px }
+@media (prefers-reduced-motion:no-preference) {
+  .chat-popup[data-slot="dropdown-menu-content"] {
+    transition: opacity 160ms ease, transform 160ms ease;
+  }
+  .chat-popup:is([data-starting-style],[data-ending-style]) {
+    opacity: 0;
+    transform: scale(.9);
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .chat-popup[data-slot="dropdown-menu-content"] { transition:none }
+}
 /* The Glass preset from the material preview, with an opaque fallback. */
+.chat-popup[data-slot="dropdown-menu-content"],
 .chat .date,
 .chat .float > *,
 .chat .surface,
@@ -1626,13 +1672,13 @@ audio {
 @supports (
   (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
 ) {
-  .chat, .phone-settings, .sidebar-content, .tab-capsule, .fleet-bar {
+  .chat-popup, .chat, .phone-settings, .sidebar-content, .tab-capsule, .fleet-bar {
     --glass-bg: color-mix(in srgb, var(--card) var(--glass-fill), transparent);
     --glass-filter: blur(8px) saturate(160%);
   }
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .chat, .phone-settings, .sidebar-content, .tab-capsule, .fleet-bar {
+  .chat-popup, .chat, .phone-settings, .sidebar-content, .tab-capsule, .fleet-bar {
     --glass-bg: var(--card);
     --glass-filter: none;
   }
@@ -1648,7 +1694,6 @@ audio {
   margin: 0 0 8px;
   padding: 8px 12px;
 }
-.chat footer > .recorder { margin-bottom: 0 }
 .chat .clip-island {
   transition-property: color, background-color, box-shadow, translate;
   width: var(--control);
@@ -1746,9 +1791,49 @@ audio {
 .chat .compose-field .voice-option {
   right: 46px;
 }
-.chat :where(.composer) .compose-field .primary[data-ready='true'] {
-  color: var(--card);
-  background-color: var(--ink);
+.chat .compose-field .voice-send:has(.send-plane) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+}
+/* Keep both icons mounted through the acknowledgement. Fast sends skip the
+   pending dots, slow sends fade back to the current draft's actual action. */
+.chat .compose-icon { display: grid; place-items: center }
+.chat .compose-field .primary[data-ready]::after {
+  content: '…';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+}
+.chat .compose-field .primary[data-text-pending]::after { opacity: 1 }
+.chat .primary[data-text-pending] .compose-icon { opacity: 0 }
+@media (prefers-reduced-motion: no-preference) {
+  .chat .compose-icon, .chat .compose-field .primary[data-ready]::after {
+    transition: opacity 150ms ease;
+  }
+  .chat .primary[data-text-pending] .compose-icon,
+  .chat .compose-field .primary[data-text-pending][data-ready]::after {
+    transition-delay: 300ms;
+  }
+}
+.chat .compose-icon svg { grid-area: 1/1 }
+.chat .composer button svg.send-plane {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2;
+  translate: -1px 0;
+  rotate: 45deg;
+}
+.chat .compose-icon[data-send=true] .lucide-mic,
+.chat .compose-icon[data-send=false] .send-plane {
+  opacity: 0;
+  transform: scale(.55) rotate(-16deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat .compose-icon svg { transition: transform 190ms ease, opacity 160ms ease }
 }
 @media (hover: hover) {
   .chat .clip-island:hover {
@@ -1765,14 +1850,28 @@ audio {
   padding: 6px;
   gap: 2px;
 }
-.chat .who {
-  flex: 0 1 auto;
+.chat .island-head .who {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-inline-end: var(--pin-reserve, 0px);
   padding-right: 18px;
   padding-left: 8px;
   gap: 6px;
 }
 .chat .chat-tools {
   flex: none;
+}
+/* Keep both desktop islands aligned when the avatar disappears or buttons shrink. */
+.workspace:not(.narrow) .island-head {
+  --island-height: 52px;
+}
+.workspace:not(.narrow) .island-head :is(.who, .chat-tools) {
+  min-height: var(--island-height);
+  align-self: stretch;
+}
+.workspace:not(.narrow) .chat-tools:has(> button:only-child) {
+  min-width: var(--island-height);
+  justify-content: center;
 }
 .island-head .chat-tools button,
 .island-head .who button:not(.identity, .agent-face) {
@@ -1805,7 +1904,8 @@ audio {
 .chat .identity:active {
   background: transparent;
   box-shadow: none;
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
   justify-content: center;
   border: 0;
   max-width: 100%;
@@ -1813,6 +1913,7 @@ audio {
 }
 .chat .identity .id-line {
   display: flex;
+  width: 100%;
   gap: 10px;
   align-items: baseline;
   max-width: 100%;
@@ -1835,6 +1936,7 @@ audio {
   max-width: 100%;
 }
 .identity .model-tag {
+  flex: 1 1 0;
   display: flex;
   min-width: 0;
 }
@@ -1842,12 +1944,9 @@ audio {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.identity :is(.effort, .short-effort) {
+.identity .effort {
   flex: none;
   white-space: pre;
-}
-.short-effort {
-  display: none;
 }
 .chat .quota-block {
   margin-left: auto;
@@ -1985,9 +2084,7 @@ audio {
     width: 28px;
     padding: 3px;
   }
-  .workspace.multi:not(.narrow) .identity .model-tag {
-    display: none;
-  }
+
 }
 @media (max-width: 767px) {
   .workspace .chat {
@@ -1997,6 +2094,12 @@ audio {
   /* While swiping, reveal the actual list without resizing the chat. */
   .workspace.narrow {
     position: relative;
+  }
+  .workspace.narrow[data-keyboard] {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--keyboard-top);
+    height: var(--keyboard-height);
   }
   .narrow > aside.tucked,
   .narrow > .settings-parent:not([hidden]) {
@@ -2103,9 +2206,7 @@ audio {
     font-size: 14px;
     line-height: 18px;
   }
-  /* One text run lets the browser truncate effort first, then the model. */
   .narrow .identity .model-tag {
-    display: block;
     font-size: 13px;
     line-height: 16px;
     color: color-mix(in srgb, var(--ink) 65%, transparent);
@@ -2114,9 +2215,6 @@ audio {
     min-height: var(--control);
     gap: var(--edge);
     padding: 4px 14px;
-  }
-  .narrow .pinned > span::before {
-    height: 28px;
   }
   .narrow .pinned svg {
     width: 20px;
@@ -2190,15 +2288,6 @@ audio {
     font-size: 12px;
   }
 }
-@container (max-width:385px) {
-  .workspace:not(.narrow) .model-tag .short-effort {
-    display: inline;
-  }
-  .workspace:not(.narrow) .model-tag .effort {
-    display: none;
-  }
-}
-
 /* Let messages pass through the open space between floating controls. */
 .chat {
   position: relative;
@@ -2253,6 +2342,8 @@ audio {
   z-index: 2;
   pointer-events: none;
 }
+/* Desktop send layers run at 3, between the dock and the glass header. */
+.chat-head { z-index: 4 }
 .chat-dock {
   margin-top: auto;
 }
@@ -2961,11 +3052,10 @@ audio {
 
 
 /* A single glass surface in compose, record and listen modes. */
-.chat footer > .recorder.compose-field { flex: none }
 /* Keep the same 48px baseline across the editor, mic, pause and playback.
    Context above the controls uses the same insets as the text field. */
-.chat footer > .recorder.compose-field,
-.chat .composer .voice-draft {
+.chat .composer > .recorder.compose-field {
+  min-width:0;
   padding:0;
   border-radius:calc(var(--control) / 2);
 }
@@ -3000,12 +3090,8 @@ audio {
   content:''; position:absolute; inset:0; border-radius:50%; border:2px solid var(--border);
   border-top-color:currentColor;
 }
-.chat .composer[data-recording] > .clip-island { opacity:0; pointer-events:none }
-.chat .composer[data-recording] > .voice-draft { margin-left:calc(-1 * (var(--control) + var(--clip-gap))) }
 .voice-draft[data-resume=live] > .row.attachment { opacity:0; visibility:hidden }
 @media (prefers-reduced-motion:no-preference) {
-  .chat .voice-draft { transition:margin-left 240ms cubic-bezier(.24,.76,.25,1) }
-  .chat .composer[data-recording] > .clip-island { transition:opacity 90ms ease-out }
   .voice-draft .resume-request, .voice-draft .resume-request span,
   .voice-draft > .row.attachment, .voice-draft > .row.attachment > :not(.voice-resume,.voice-send) {
     transition:opacity 150ms ease, visibility 150ms;
@@ -3021,9 +3107,6 @@ audio {
 }
 @keyframes voice-live-in { from {opacity:0} to {opacity:1} }
 @media (prefers-reduced-motion:no-preference) {
-  .chat footer > .recorder[data-mode]:not([inert]) {
-    animation:voice-open 260ms cubic-bezier(.24,.76,.25,1);
-  }
   .recorder > .row.mic-request,
   .voice-draft .row.attachment {
     animation:voice-controls-in 170ms ease-out;
@@ -3036,8 +3119,6 @@ audio {
     animation:voice-hint 125ms ease-out 135ms both;
   }
   .voice-draft[inert] + .compose-field > textarea::placeholder { color:currentColor }
-  .chat .composer:has(.voice-draft) > .clip-island { animation:voice-show 160ms ease-out 80ms backwards }
-  .chat .voice-draft { animation:voice-preview-in 260ms cubic-bezier(.24,.76,.25,1) }
 }
 /* Stack both rows in the existing field column. The editor alone paints the glass. */
 .chat .composer:has(> .voice-draft[inert]) {
@@ -3057,9 +3138,7 @@ audio {
   to { color:color-mix(in srgb, var(--ink) 58%, transparent) }
 }
 @keyframes voice-controls-in { from {opacity:0;translate:0 2px} to {opacity:1;translate:none} }
-@keyframes voice-open { from {margin-left:55px} to {margin-left:0} }
 @keyframes voice-bars-in { from {transform:scaleY(.22)} to {transform:none} }
-@keyframes voice-preview-in { from {margin-left:-55px} to {margin-left:0} }
 .recorder.compose-field .quote-link { color:var(--ink) }
 .compose-field .file-tray [data-files='0'] { display:none }
 .compose-field .file-tray[data-list] [data-files] {
@@ -3126,7 +3205,8 @@ audio {
 .micro-roll > [aria-hidden]::before { content:attr(data-value) }
 .unread-count { transition-property:background-color; font-variant-numeric:tabular-nums }
 .unread-count .micro-roll { overflow:visible; flex:none }
-.pinned small .micro-roll { display:block }
+.jump-count .micro-roll { display:block }
+.jump-count .micro-roll { overflow:visible; max-width:none }
 .chat-notice { display:flex; align-items:center;gap:6px }
 .chat-notice svg { width:16px;height:16px;fill:currentColor }
 .voice-message { display:flex; align-items:center; gap:4px; width:300px;max-width:100%;min-width:0 }
@@ -3406,6 +3486,56 @@ audio {
 .draft-video video {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .draft-video svg {position:relative;color:white;background:#141420a6;border-radius:50%;padding:4px;box-sizing:content-box}
 
+/* Keep a reply's slot free even before it opens. In a short panel a
+   five-line caption plus a full-size tray would push the caret below the
+   pane. Let the previews scroll and limit captions in whole lines. */
+.multi:not(.narrow) .chat { container-type: size }
+.multi:not(.narrow) .chat-dock {
+  --draft-space: calc(100cqh - var(--pane-head, 74px) - 16px);
+  --caption-limit: clamp(48px, 26px + round(down, var(--draft-space) - 160px, 22px), 136px);
+  --tray-room: calc(var(--draft-space) - var(--caption-limit) - 38px);
+  --preview-limit: clamp(44px, var(--tray-room) - 40px, min(35dvh, 275px));
+}
+.multi:not(.narrow) .compose-field:has(> .file-tray):not(:has(> .pending-caption)) > textarea {
+  max-height: var(--caption-limit);
+}
+.multi:not(.narrow) .compose-field:not(:has(> .pending-caption)) .file-tray {
+  max-height: max(28px, var(--tray-room));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.multi:not(.narrow) .chat .compose-field:not(:has(> .pending-caption)) .file-tray [data-files] {
+  max-height: var(--preview-limit);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.multi:not(.narrow) .compose-field:not(:has(> .pending-caption)) .file-tray [data-files] > .attachment {
+  max-height: var(--preview-limit);
+}
+
+/* In the shortest panes put the progress beside the previews. */
+@container (max-height: 270px) {
+  .multi:not(.narrow) .chat .compose-field:not(:has(> .pending-caption)) .file-tray {
+    display: grid;
+    grid-template-columns: 1fr 42%;
+    align-items: center;
+    gap: 0 8px;
+    padding-top: 8px;
+  }
+  .multi:not(.narrow) .chat .file-tray .upload-notice { grid-column: 1/-1 }
+  .multi:not(.narrow) .chat .compose-field .file-tray .draft-summary {
+    min-width: 0;
+    flex-wrap: wrap;
+    row-gap: 0;
+    margin-bottom: 0;
+  }
+  .multi:not(.narrow) .chat-dock {
+    --preview-limit: clamp(32px, var(--tray-room) - 8px, 48px);
+  }
+}
+
 /* The grid owns space. Each keyed preview owns a separate crop window. */
 .file-tray .draft-window {
   position:absolute; inset:0; overflow:hidden; border-radius:inherit;
@@ -3447,27 +3577,30 @@ audio {
 .tray-out img {display:block;width:100%;height:100%;object-fit:cover}
 .chat .tray-out .file-symbol {width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:color-mix(in srgb,currentColor 16%,var(--card))}
 
-/* Wider phone and tablet layouts can leave unused space behind the name.
-   Keep the Back and More controls at the sides and measure the natural name. */
-@container (min-width:480px) {
-  .narrow .chat-head:has(> .pinned) .island-head .who { flex:0 1 auto }
-  .narrow .chat-head:has(> .pinned) .island-head .chat-tools { margin-left:auto }
+/* The URL cannot intercept the pointer or reflow the composer. */
+.chat .float .link-hint {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  max-width: calc(100% - 64px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 18px;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
 }
-/* With a quote or files, keep the preview width during recording, pause,
-   and resume. Only the audio controls transition in the bottom row. */
-.chat footer > .recorder[data-mode]:not([inert]):has(> :is(.quote,.file-tray)) {
-  animation:none;
-  margin-left:calc(var(--control) + 9px);
-}
-@container (max-width:550px) {
-  .chat footer > .recorder[data-mode]:not([inert]):has(> :is(.quote,.file-tray)) {
-    margin-left:calc(var(--control) + 7px);
+.link-hint svg { flex: none }
+.link-hint span { overflow: hidden; white-space: nowrap; unicode-bidi: isolate }
+.chat .float .link-hint.shown { visibility: visible; opacity: 1 }
+@media (prefers-reduced-motion: no-preference) {
+  .chat .float .link-hint {
+    transform: translateY(23px);
+    transition: opacity 175ms ease-in, transform 175ms ease-in, visibility 0s 175ms;
   }
-}
-.narrow .chat footer > .recorder[data-mode]:not([inert]):has(> :is(.quote,.file-tray)) {
-  margin-left:calc(var(--control) + var(--edge));
-}
-.chat .composer > .voice-draft:has(> :is(.quote,.file-tray)) {
-  animation:none;
-  margin-left:0;
+  .chat .float .link-hint.shown {
+    transform: none;
+    transition: opacity 265ms ease-out, transform 265ms cubic-bezier(.2,.75,.2,1);
+  }
 }

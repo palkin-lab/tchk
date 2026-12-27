@@ -1,6 +1,6 @@
 # План развития ТЧК
 
-[ТЧК](../README.md) · [DOT](../README.en.md) · [Установка](./INSTALL.md)
+[ТЧК](../README.md) · [English](../README.en.md) · [Español](../README.es.md) · [Установка](./INSTALL.md)
 
 ## Что можно проверить
 

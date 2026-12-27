@@ -24,7 +24,7 @@
   "agentAuth": "Error de verificación de acceso",
   "agentDown": "Servicio de estado no disponible",
   "agentMissing": "Sin datos de agentes",
-  "releaseNotes": "Las fotos llenan la vista previa. Mantén pulsado un fragmento de código para copiarlo. El panel admite hasta seis chats con borradores independientes.",
+  "releaseNotes": "El indicador de mensajes fijados señala el inicio y el final de la lista. El clip permanece en su sitio mientras grabas un mensaje de voz. En el ordenador, pasa el cursor sobre un enlace para ver la dirección sobre el campo de texto.",
   "milliseconds": " ms",
   "invalidResponse": "Respuesta no válida",
   "timeout": "Sin respuesta tras 8 segundos",

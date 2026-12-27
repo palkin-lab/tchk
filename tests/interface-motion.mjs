@@ -35,6 +35,26 @@ try {
         const editor = root.locator('textarea:not([inert])')
         await editor.waitFor()
         await page.waitForTimeout(450)
+        const triggers = [root.locator('.chat-tools button:has(.lucide-ellipsis)')]
+        if (!mobile) triggers.push(root.locator('.clip-island'))
+        const glass = (el) => {
+          const css = getComputedStyle(el)
+          return [css.backgroundColor, css.backdropFilter || css.webkitBackdropFilter, css.boxShadow]
+        }
+        for (const trigger of triggers) {
+          const menu = page.locator('.chat-popup')
+          await trigger.click()
+          await menu.waitFor()
+          await menu.evaluate((el) =>
+            Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))),
+          )
+          assert.deepEqual(
+            await menu.evaluate(glass),
+            await root.locator('.chat-tools').evaluate(glass),
+          )
+          await page.keyboard.press('Escape')
+          await menu.waitFor({ state: 'detached' })
+        }
         const track = root.locator('.draft-track')
         await editor.fill('Дорога по берегу реки. '.repeat(190))
         await track.waitFor()

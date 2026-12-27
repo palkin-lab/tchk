@@ -3,8 +3,8 @@ import { messageHeights, readWaveform } from './voice-waveform'
 import { tr } from './i18n.ts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Slider } from '@base-ui/react/slider'
-import { PlaybackIcon } from './MicroMotion'
-import { Trash2, ArrowUp, Mic, RefreshCw, X } from 'lucide-react'
+import { PlaybackIcon, SendPlane } from './MicroMotion'
+import { Trash2, Mic, RefreshCw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { Attachment } from './attachments'
 
@@ -105,7 +105,7 @@ export function VoiceDraft({
             send()
           }}
         >
-          {retry ? <RefreshCw /> : <ArrowUp />}
+          {retry ? <RefreshCw /> : <SendPlane />}
         </Button>
       </div>
       {/* Keep the player in place while the device reconnects. The browser

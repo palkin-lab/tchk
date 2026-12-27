@@ -197,10 +197,16 @@ async function run(browser, width, origin) {
     const done = root.locator('.upload-badge[data-state=done]')
     const loading = root.locator('.upload-badge[data-state=loading]')
     async function recordVoice(resume = false) {
+      const clip = root.locator('.clip-island')
+      const before = await clip.boundingBox()
       const title = resume ? 'Продолжить запись' : 'Записать голосовое'
       await press(root.getByTitle(title, { exact: true }))
       const wave = root.locator('canvas.wave')
       await wave.waitFor()
+      assert.ok(await clip.isDisabled())
+      assert.ok(await clip.isVisible())
+      assert.ok(Number(await clip.evaluate(e => getComputedStyle(e).opacity)) > 0)
+      assert.ok(Math.abs((await clip.boundingBox()).x - before.x) < 1)
       await p.waitForTimeout(450)
       // Resizing after resume can replace the current animation at time zero.
       await expect.poll(() => wave.evaluate(el => {
@@ -212,6 +218,7 @@ async function run(browser, width, origin) {
       await press(root.getByTitle('Пауза', { exact: true }))
       const preview = root.locator('.voice-preview')
       await preview.waitFor()
+      assert.ok(await clip.isEnabled())
       const actions = preview.locator('.row.attachment button')
       assert.deepEqual(await actions.evaluateAll(btns => btns.map(b => b.title)),
         ['Убрать голосовое', 'Прослушать', 'Продолжить запись', 'Отправить'])
@@ -264,7 +271,7 @@ async function run(browser, width, origin) {
       if (kind === 'voice+files') await recordVoice(true)
       if (kind === 'caption') await box.fill('Эскизы для проверки')
       const button = voice ? root.locator('.voice-send') : send
-      const arrow = button.locator(voice ? '.lucide-arrow-up' : '.compose-icon')
+      const arrow = button.locator('.send-plane')
       const first = p.waitForRequest(
         (r) => r.method() === 'PUT' && r.url().includes('/send/'),
       )
@@ -339,8 +346,36 @@ async function run(browser, width, origin) {
       await pass(kind)
     }
     // Exercise a reply in the same way on touch and desktop.
+    // Keep the same icon pair through a delayed Matrix acknowledgement.
+    const icon = root.locator('.primary .compose-icon')
+    const mic = icon.locator('.lucide-mic')
+    const plane = icon.locator('.send-plane')
+    await expect(mic).toHaveCSS('opacity', '1')
+    await box.fill('А')
+    await expect(plane).toHaveCSS('opacity', '1')
+    await box.fill('')
+    await expect(mic).toHaveCSS('opacity', '1')
     await box.fill('Черновик эскиза')
+    await expect(plane).toHaveCSS('opacity', '1')
+    await icon.evaluate((el) => {
+      el.dataset.transitions = ''
+      el.addEventListener('transitionend', (event) => {
+        if (event.propertyName === 'opacity' && event.target.matches('.lucide-mic'))
+          el.dataset.transitions += 'mic'
+      })
+    })
+    state.sendGate = Promise.withResolvers()
     await press(send)
+    await expect(send).toBeDisabled()
+    await expect(icon).toHaveCSS('opacity', '0')
+    assert.equal(await send.evaluate((el) => getComputedStyle(el, '::after').opacity), '1')
+    state.sendGate.resolve()
+    state.sendGate = null
+    await expect(icon).toHaveCSS('opacity', '1')
+    await expect(mic).toHaveCSS('opacity', '1')
+    await expect(plane).toHaveCSS('opacity', '0')
+    await expect(icon).toHaveAttribute('data-transitions', 'mic')
+    await pass('microphone to plane and back after delete and delayed send')
     const bubble = root
       .locator('article.mine > .bubble')
       .filter({ hasText: 'Черновик эскиза' })

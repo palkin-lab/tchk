@@ -24,7 +24,7 @@
   "agentAuth": "Access verification failed",
   "agentDown": "Status service unavailable",
   "agentMissing": "No agent data",
-  "releaseNotes": "Photos fill their previews. Press and hold inline code to copy it. The panel supports up to six chats with separate drafts.",
+  "releaseNotes": "The pin indicator shows when you reach the first or last message. The paperclip stays in place while you record a voice message. On desktop, hover over a link to see its destination above the message field.",
   "milliseconds": " ms",
   "invalidResponse": "Invalid response",
   "timeout": "No response after 8 seconds",

@@ -212,6 +212,21 @@ export function flyPhotos(
         if (source.waveform) wave.append(source.waveform)
         wave.append(source.clock ?? '')
         place(wave, source.tiles[i], rect(tile))
+      } else if (tile.matches('.download')) {
+        // Keep the real icon, title and size through the last frame.
+        const copy = tile.cloneNode(true) as HTMLElement
+        copy.style.overflow = 'hidden'
+        place(copy, source.tiles[i], rect(tile))
+      } else if (tile.querySelector('.video-frame > .video-poster')) {
+        // Copy only the static artwork, never a player or its media source.
+        const frame = tile.querySelector<HTMLElement>('.video-frame')!
+        const copy = frame.cloneNode(false) as HTMLElement
+        for (const part of frame.querySelectorAll(':scope > :is(.video-poster,.video-duration,.video-download)'))
+          copy.append(part.cloneNode(true))
+        copy.style.overflow = 'hidden'
+        copy.style.aspectRatio = 'auto'
+        copy.style.maxHeight = 'none'
+        place(copy, source.tiles[i], rect(frame))
       } else {
         const copy = document.createElement('div')
         copy.className = 'flight-file'
@@ -227,8 +242,14 @@ export function flyPhotos(
     const img = new Image()
     img.src = URL.createObjectURL(source.files[i].file)
     urls.push(img.src)
-    if (tiles.length === 1 || tile.parentElement?.dataset.span === '6')
-      img.style.objectFit = 'contain'
+    // Match the final crop, including full-width album cells.
+    img.style.borderRadius = getComputedStyle(tile).borderRadius
+    const target = tile.querySelector('img')
+    if (target) {
+      const css = getComputedStyle(target)
+      img.style.objectFit = css.objectFit
+      img.style.objectPosition = css.objectPosition
+    }
     place(img, source.tiles[i], rect(tile))
   })
   const text = bubble.querySelector<HTMLElement>('.md')

@@ -1,11 +1,11 @@
 {
   "name": "tchk-matrix",
-  "version": "0.4.174",
+  "version": "0.4.175",
   "description": "ТЧК для своего сервера Matrix",
   "scripts": {
     "test:locales": "node tests/locales.mjs && node tests/language.mjs",
     "test": "node tests/locales.mjs && node tests/sidebar.mjs && node tests/demo.mjs && node tests/matrix.mjs && node tests/matrix-proxy.mjs && node tests/device-memory.mjs && node tests/room-profile.mjs && node tests/media-scope.mjs && npm run test:send",
-    "test:interface": "node tests/push-worker.mjs && node tests/typing.mjs && node tests/interface-motion.mjs && node tests/theme-motion.mjs",
+    "test:interface": "node tests/push-worker.mjs && node tests/typing.mjs && node tests/interface-motion.mjs && node tests/header-width.mjs && node tests/pin-drum.mjs && node tests/chat-viewport.mjs && node tests/reply-frames.mjs && node tests/link-hint.mjs && node tests/theme-motion.mjs",
     "test:composer": "node tests/composer.mjs && node tests/composer.mjs panel",
     "test:mov": "node tests/mov.mjs",
     "test:send": "node tests/send.mjs && node tests/upload-progress.mjs",

@@ -1,3 +1,4 @@
+import { trackChatViewport } from './chat-viewport'
 import { tr, ui } from './i18n.ts'
 import { useTranslation } from 'react-i18next'
 import { useClock } from './clock-format.ts'
@@ -194,6 +195,9 @@ function Workspace({ c, onAccount }: { c: Client; onAccount?: () => void }) {
       else c.storage.removeItem(p + 'opened')
     },
   )
+  useEffect(() => {
+    if (narrow && !hideChat && root.current) return trackChatViewport(root.current)
+  }, [narrow, hideChat, root])
   const { slideSidebar, resizeFleet, arrangeFleet, departures, changeFleet } =
     useWorkspaceMotion(
       root,

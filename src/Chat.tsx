@@ -1,3 +1,5 @@
+import { ModelLabel } from './ModelLabel'
+import { LinkHint } from './LinkHint'
 import { positionPin } from './pin-position'
 import { useHistoryWindow } from './history-window'
 import { ScrollAnchor, WhenCollapsed } from './sidebar'
@@ -12,6 +14,7 @@ import { ReactionRow } from './ReactionRow'
 import { receiveMessages } from './incoming-motion'
 import { MessageMenu, useMessageMenu } from './MessageMenu'
 import type { DragHandle } from './fleet-drag'
+import { PinDrum } from './PinDrum'
 import { Rolling } from './MicroMotion'
 import type { MessageKey } from './i18n'
 import { quotaLabel, quotaReset } from './quota'
@@ -425,6 +428,7 @@ export function Chat({
     list.scrollTop = list.scrollHeight - list.clientHeight - jumpGap.current
   }
   const feedHeight = useRef(0)
+  const beforeResize = useRef<{ top: number; height: number } | null>(null)
   const lastBottom = useRef<{
     width: number
     top: number
@@ -447,9 +451,13 @@ export function Chat({
     })
     resumeTouch.current = resume
   }
-  function stopJump() {
+  function stopJump(event?: { target: EventTarget | null }) {
     resumeTouch.current?.()
-    lastBottom.current = null
+    // Focusing or editing the composer does not mean the user scrolled up.
+    if (!event || !dock.current?.contains(event.target as Node)) {
+      lastBottom.current = null
+      beforeResize.current = null
+    }
     navigation.current++
     historyAnchor.current = undefined
     cancelFrame()
@@ -462,6 +470,14 @@ export function Chat({
     jumpGap.current = 0
   }
   useLayoutEffect(() => stopJump, [visible, unavailable, key])
+  function alignBottom(list: HTMLElement) {
+    list.scrollTop = list.scrollHeight
+    lastBottom.current = {
+      width: list.clientWidth,
+      top: list.scrollTop,
+      height: list.scrollHeight,
+    }
+  }
   function bottom() {
     cancelFrame()
     reading.current = undefined
@@ -469,12 +485,7 @@ export function Chat({
     const p = pane.current
     if (p) {
       follow.current = true
-      p.scrollTop = p.scrollHeight
-      lastBottom.current = {
-        width: p.clientWidth,
-        top: p.scrollTop,
-        height: p.scrollHeight,
-      }
+      alignBottom(p)
       setAway(false)
     }
   }
@@ -570,12 +581,21 @@ export function Chat({
       return
     // WebKit can deliver the last scroll event after a width change, before
     // ResizeObserver. The old bottom is now in the middle of the reflowed text.
+    // WebKit can restore the old scroll offset while the grid animates
+    // through its original width, even after we measured the final width.
+    const previous = beforeResize.current
+    beforeResize.current = null
+    if (follow.current && previous && p.scrollHeight > previous.height &&
+        Math.abs(p.scrollTop - previous.top) <= 1) {
+      bottom()
+      return
+    }
     const end = lastBottom.current
     // A late video poster can grow above the last row in that same frame.
     if (
       follow.current &&
       end &&
-      p.scrollTop === end.top &&
+      Math.abs(p.scrollTop - end.top) <= 1 &&
       (p.clientWidth !== end.width || p.scrollHeight > end.height)
     ) {
       bottom()
@@ -747,7 +767,7 @@ export function Chat({
   }, [notice])
   useLayoutEffect(() => {
     if (visible && id && !unavailable && topBar.current) return positionPin(topBar.current)
-  }, [visible, id, unavailable, multi, hideQuota, !!r.status.limits?.length, r.pins.length, zoom, ui.language])
+  }, [visible, id, unavailable, multi, hideQuota, r.name, r.status.model, !!r.status.limits?.length, r.pins.length, zoom, ui.language])
   // All feeds scroll behind the glass. The track stops at the dock.
   useLayoutEffect(() => {
     const list = pane.current,
@@ -756,13 +776,14 @@ export function Chat({
     if (!visible || !list || !head || !foot) return
     const root = list.parentElement!
     const measure = () => {
-      const top = head.offsetHeight,
-        bottom = foot.offsetHeight
+      const top = head.offsetHeight
+      if (multi) foot.style.setProperty('--pane-head', top + 'px')
+      const bottom = foot.offsetHeight
       const delta = top - insets.current.top
       insets.current = { top, bottom }
       root.style.setProperty('--head-h', top + 'px')
       root.style.setProperty('--dock-h', bottom + 'px')
-      if (follow.current) list.scrollTop = list.scrollHeight
+      if (follow.current) alignBottom(list)
       else if (delta && restored.current && list.scrollTop > 0)
         list.scrollTop += delta
     }
@@ -789,6 +810,9 @@ export function Chat({
     const list = pane.current
     if (!visible || !list) return
     const snapshot = () => {
+      beforeResize.current = follow.current && jumpFrame.current === null
+        ? { top: list.scrollTop, height: list.scrollHeight }
+        : null
       if (restored.current && !follow.current && jumpFrame.current === null)
         reading.current = anchor() ?? reading.current
     }
@@ -799,7 +823,7 @@ export function Chat({
     const list = pane.current
     if (!list || !visible || !restored.current || jumpFrame.current !== null)
       return
-    if (follow.current) list.scrollTop = list.scrollHeight
+    if (follow.current) alignBottom(list)
     else if (reading.current) to(reading.current.id, reading.current.offset)
   }
   // Keep the scrolling viewport in screen pixels. Scale only its contents.
@@ -811,7 +835,7 @@ export function Chat({
     stream.style.zoom = String(zoom / 100)
     stream.style.setProperty('--scale', String(zoom / 100))
     if (before) to(before.id, before.offset)
-    else if (follow.current) list.scrollTop = list.scrollHeight
+    else if (follow.current) alignBottom(list)
   }, [zoom, visible, unavailable])
   useLayoutEffect(
     () => () => {
@@ -985,9 +1009,17 @@ export function Chat({
         to(reading.current.id, reading.current.offset)
       motion.resize(follow.current && jumpFrame.current === null)
     })
+    const resume = () => {
+      if (!document.hidden && follow.current && jumpFrame.current === null && p.clientHeight)
+        alignBottom(p)
+    }
+    window.addEventListener('pageshow', resume)
+    document.addEventListener('visibilitychange', resume)
     o.observe(p)
     if (p.firstElementChild) o.observe(p.firstElementChild)
     return () => {
+      window.removeEventListener('pageshow', resume)
+      document.removeEventListener('visibilitychange', resume)
       motion.dispose()
       feedHeight.current = 0
       o.disconnect()
@@ -1063,23 +1095,12 @@ export function Chat({
     )
   }
   const state = status(r, c)
-  const model = r.status.model?.replace(
+  const model = r.status.model?.split('/').filter(Boolean).at(-1)?.replace(
     /^gpt-(\d+(?:\.\d+)?)-(.+)$/i,
     (_, n: string, v: string) =>
       'GPT ' + n + ' ' + v[0].toUpperCase() + v.slice(1),
   )
   const effort = r.status.effort
-  const modelDetail = model && (
-    <>
-      <span className="model-name">{model}</span>
-      {effort && (
-        <>
-          <span className="effort"> · {effort}</span>
-          <span className="short-effort"> · {effort[0].toUpperCase()}</span>
-        </>
-      )}
-    </>
-  )
   const quotas = (r.status.limits ?? [])
     .filter((q) => Number.isFinite(q.used))
     .map((q) => ({
@@ -1105,7 +1126,7 @@ export function Chat({
       {...fileDrop.handlers}
       onWheelCapture={stopJump}
       onPointerDownCapture={stopJump}
-      onKeyDownCapture={() => { if (jumpMode !== 'send') stopJump() }}
+      onKeyDownCapture={(event) => { if (jumpMode !== 'send') stopJump(event) }}
       onPointerDown={focus}
       onFocus={focus}
     >
@@ -1165,13 +1186,11 @@ export function Chat({
               variant="ghost"
               className="identity"
               onClick={showInfo}
-              title={[model, effort].filter(Boolean).join(' · ')}
+              title={[r.status.model, effort].filter(Boolean).join(' · ')}
             >
               <span className="id-line">
                 <strong>{r.name}</strong>
-                {modelDetail && (
-                  <span className="model-tag">{modelDetail}</span>
-                )}
+                {model && <ModelLabel model={model} effort={effort} />}
               </span>
               {state && <AgentStatus key={r.key} value={state} visible={visible} />}
             </Button>
@@ -1222,7 +1241,7 @@ export function Chat({
                 <Ellipsis />
               </DropdownMenuTrigger>
               <DropdownMenuContent
-                className="rounded-2xl min-w-48"
+                className="chat-popup rounded-2xl min-w-48"
                 finalFocus={false}
               >
                 <DropdownMenuItem
@@ -1289,27 +1308,18 @@ export function Chat({
             className="pinned"
             onClick={() => {
               void locate(id, 'contour').catch(err)
-              cycle(pin + 1)
+              // Completed laps must not shift the selection when a pin is removed.
+              const count = r.pins.length
+              cycle((value) => count ? (value + 1) % count : 0)
             }}
           >
             <Pin />
-            <span>
-              <b>
-                {tr('pinned')}
-                {r.pins.length > 1 && (
-                  <>
-                    {' '}
-                    <Rolling text={String((pin % r.pins.length) + 1)} /> {tr('of')}{' '}
-                    {r.pins.length}
-                  </>
-                )}
-              </b>
-              <small>
-                <Rolling
-                  text={body(r.events.get(id)) || tr('goToMessage')}
-                />
-              </small>
-            </span>
+            <PinDrum
+              id={id}
+              count={r.pins.length}
+              index={pin % r.pins.length}
+              preview={body(r.events.get(id)) || tr('goToMessage')}
+            />
           </Button>
         )}
       </div>
@@ -1584,34 +1594,35 @@ export function Chat({
             )}
           </ScrollArea>
           <div className="chat-dock" ref={dock}>
-            {(renderJump || notice) && (
-              <div className="float">
-                {notice && <span role="status" className="chat-notice">
-                  {notice === tr('saved') && <Bookmark aria-hidden="true" />}
-                  {notice}
-                </span>}
-                {renderJump && (
-                  <Button
-                    variant="ghost"
-                    onClick={() => jumpToLatest()}
-                    className={showJump || jumpMode === 'button' ? 'jump-action jump-latest' : 'jump-action'}
-                    inert={!showJump}
-                    aria-hidden={!showJump}
-                    aria-label={
-                      r.unread
-                        ? tr('jumpUnread') + r.unread
-                        : tr('jumpNew')
-                    }
-                    title={tr('jumpNew')}
-                  >
-                    <ArrowDown />
-                    {!!r.unread && (
-                      <span>{r.unread > 99 ? '99+' : r.unread}</span>
-                    )}
-                  </Button>
-                )}
-              </div>
-            )}
+            <div className="float">
+              {visible && !exiting && !notice && <LinkHint pane={pane} />}
+              {notice && <span role="status" className="chat-notice">
+                {notice === tr('saved') && <Bookmark aria-hidden="true" />}
+                {notice}
+              </span>}
+              {renderJump && (
+                <Button
+                  variant="ghost"
+                  onClick={() => jumpToLatest()}
+                  className={showJump || jumpMode === 'button' ? 'jump-action jump-latest' : 'jump-action'}
+                  inert={!showJump}
+                  aria-hidden={!showJump}
+                  aria-label={
+                    r.unread
+                      ? tr('jumpUnread') + r.unread
+                      : tr('jumpNew')
+                  }
+                  title={tr('jumpNew')}
+                >
+                  <ArrowDown />
+                  {!!r.unread && (
+                    <span className="jump-count">
+                      <Rolling text={r.unread > 99 ? '99+' : String(r.unread)} jump />
+                    </span>
+                  )}
+                </Button>
+              )}
+            </div>
             {!r.readOnly && (
               <Composer
                 fileReceiver={fileDrop.receiver}

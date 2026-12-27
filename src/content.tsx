@@ -14,7 +14,7 @@ import { DraftUploads, type UploadState } from './draft-uploads'
 import { ask } from './panels'
 import { useCommands } from './useCommands'
 import { editorHeight } from './editor-height'
-import { ComposeIcon } from './MicroMotion'
+import { ComposeIcon, SendPlane } from './MicroMotion'
 import { RecordingWave, sampleMs, type Signal } from './RecordingWave'
 import { voiceAttachment, type VoicePart } from './voice-parts'
 import { VoiceDraft, VoiceMessage } from './VoiceDraft'
@@ -43,7 +43,6 @@ import hl from 'highlight.js/lib/common'
 import {
   Play,
   Pause,
-  ArrowUp,
   Paperclip,
   Mic,
   Image as Picture,
@@ -1049,7 +1048,7 @@ export function Composer({
         <Pause fill="currentColor" strokeWidth={0} />
       </Button>
       <Button className="voice-send" disabled title={tr('send')} aria-label={tr('send')}>
-        <ArrowUp />
+        <SendPlane />
       </Button>
     </div>
   ) : null
@@ -1076,202 +1075,201 @@ export function Composer({
         </div>
       )}
       {failure && <div className="error">{failure}</div>}
-      {mode && !hasVoice && (
-        <div
-          className="recorder compose-field" data-reply="true"
-          data-mode={mode}
-          role="group"
-          aria-label={tr('voiceFor') + r.name}
-        >
-          {citation}
-          {tray}
-          {mode === 'ask' ? (
-            <div className="row mic-request">
-              <Button variant="ghost" aria-label={tr('cancelRecording')} onClick={cancelMicRequest}>
-                <X />
-              </Button>
-              <span role="status">{tr('accessingMic')}</span>
-              <span className="mic-wait-icon" aria-hidden="true"><Mic /></span>
-            </div>
-          ) : (
-            liveControls
-          )}
-        </div>
-      )}
-      {(!mode || hasVoice) && (
-        <div className="row composer" data-recording={liveControls ? true : undefined}>
-          <input
-            type="file"
-            multiple
-            hidden
-            ref={picker}
-            onChange={(e) =>
-              addFiles(Array.from(e.target.files || []), kind.current)
-            }
-          />
-          {matchMedia('(pointer: coarse)').matches ? (
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              disabled={sending || !!mode}
-              className="clip-island"
-              title={tr('attach')}
-              aria-label={tr('attach')}
-              onClick={() => pick()}
-            >
-              <Paperclip className="size-5" />
-            </Button>
-          ) : (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-lg"
-                    disabled={sending || !!mode}
-                    className="clip-island"
-                    title={tr('attach')}
-                    aria-label={tr('attach')}
-                  />
-                }
-              >
-                <Paperclip className="size-5" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                side="top"
-                align="start"
-                className="min-w-48 rounded-xl"
-              >
-                <DropdownMenuItem
-                  className="min-h-10 gap-3"
-                  onClick={() => pick('m.image')}
-                >
-                  <Picture />
-                  {tr('image')}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="min-h-10 gap-3"
-                  onClick={() => pick('m.file')}
-                >
-                  <Doc />
-                  {tr('file')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          {preview && (
-            <VoiceDraft
-              key={preview.txn}
-              fieldRef={fieldRef}
-              item={preview}
-              resume={begin}
-              busy={sending}
-              cancelRequest={mode === 'ask' ? cancelMicRequest : undefined}
-              liveControls={liveControls}
-              retry={failure.endsWith(tr('resend'))}
-              removing={!hasVoice}
-              remove={() => {
-                if (!document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-                  setLeavingVoice(preview)
-                removeFile(preview)
-              }}
-              send={() => void send()}
-            >
-              {hasVoice && citation}
-              {hasVoice && tray}
-            </VoiceDraft>
-          )}
-          {!hasVoice && (
-            <div ref={fieldRef} className="compose-field" data-reply={!!citation || hasFiles} data-voice-option={offerVoice}>
-              {citation}
-              {tray}
-              {caption && (
-                <div
-                  className="pending-caption"
-                  ref={pendingText}
-                  dir="auto"
-                  data-following={splitDraft || undefined}
-                  onClick={() => {
-                    if (splitDraft) return
-                    setComposingNext(true)
-                    box.current?.focus({ preventScroll: true })
-                  }}
-                >
-                  {caption}
-                </div>
-              )}
-              {suggestions.menu}
-              <textarea
-                dir="auto"
-                {...suggestions.props}
-                ref={box}
-                onBlur={() => {
-                  suggestions.props.onBlur?.()
-                  if (composingNext) setComposingNext(false)
-                }}
-                placeholder={
-                  sending ? tr('nextMessage') : a ? tr('caption') : tr('message')
-                }
-                aria-label={caption ? tr('nextMessage') : tr('messageFor') + r.name}
-                rows={1}
-                onPaste={paste}
-                onChange={(e) => updateDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (suggestions.keys(e)) return
-                  if (
-                    e.key === 'Enter' &&
-                    !e.shiftKey &&
-                    !e.altKey &&
-                    !e.nativeEvent.isComposing &&
-                    !matchMedia('(pointer:coarse)').matches
-                  ) {
-                    e.preventDefault()
-                    if (ready) void send()
-                  }
-                }}
-              />
-              <div ref={track} className="draft-track" aria-hidden="true" hidden><div /></div>
-              {offerVoice && (
+      <div className="row composer" data-recording={liveControls ? true : undefined}>
+        <input
+          type="file"
+          multiple
+          hidden
+          ref={picker}
+          onChange={(e) =>
+            addFiles(Array.from(e.target.files || []), kind.current)
+          }
+        />
+        {mode || matchMedia('(pointer: coarse)').matches ? (
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            disabled={sending || !!mode}
+            className="clip-island"
+            title={tr('attach')}
+            aria-label={tr('attach')}
+            onClick={() => pick()}
+          >
+            <Paperclip className="size-5" />
+          </Button>
+        ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
                 <Button
                   variant="ghost"
                   size="icon-lg"
-                  className="primary voice-option"
-                  data-ready="false"
-                  title={tr('recordVoice')}
-                  aria-label={tr('recordVoice')}
-                  onClick={() => void begin()}
-                >
-                  <Mic />
+                  disabled={sending || !!mode}
+                  className="clip-island"
+                  title={tr('attach')}
+                  aria-label={tr('attach')}
+                />
+              }
+            >
+              <Paperclip className="size-5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              side="top"
+              align="start"
+              className="chat-popup min-w-48 rounded-xl"
+            >
+              <DropdownMenuItem
+                className="min-h-10 gap-3"
+                onClick={() => pick('m.image')}
+              >
+                <Picture />
+                {tr('image')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="min-h-10 gap-3"
+                onClick={() => pick('m.file')}
+              >
+                <Doc />
+                {tr('file')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {mode && !hasVoice && (
+          <div
+            className="recorder compose-field" data-reply="true"
+            data-mode={mode}
+            role="group"
+            aria-label={tr('voiceFor') + r.name}
+          >
+            {citation}
+            {tray}
+            {mode === 'ask' ? (
+              <div className="row mic-request">
+                <Button variant="ghost" aria-label={tr('cancelRecording')} onClick={cancelMicRequest}>
+                  <X />
                 </Button>
-              )}
-              <Button
-                size="icon-lg"
-                className="primary rounded-full"
-                disabled={sending}
-                aria-busy={!!uploading || undefined}
-                data-ready={ready}
-                aria-label={ready ? tr('send') : tr('recordVoice')}
-                title={ready ? tr('send') : tr('recordVoice')}
-                onMouseDown={(e) => {
-                  if (ready && box.current && e.button === 0) e.preventDefault()
-                }}
+                <span role="status">{tr('accessingMic')}</span>
+                <span className="mic-wait-icon" aria-hidden="true"><Mic /></span>
+              </div>
+            ) : (
+              liveControls
+            )}
+          </div>
+        )}
+        {preview && (
+          <VoiceDraft
+            key={preview.txn}
+            fieldRef={fieldRef}
+            item={preview}
+            resume={begin}
+            busy={sending}
+            cancelRequest={mode === 'ask' ? cancelMicRequest : undefined}
+            liveControls={liveControls}
+            retry={failure.endsWith(tr('resend'))}
+            removing={!hasVoice}
+            remove={() => {
+              if (!document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+                setLeavingVoice(preview)
+              removeFile(preview)
+            }}
+            send={() => void send()}
+          >
+            {hasVoice && citation}
+            {hasVoice && tray}
+          </VoiceDraft>
+        )}
+        {!mode && !hasVoice && (
+          <div ref={fieldRef} className="compose-field" data-reply={!!citation || hasFiles} data-voice-option={offerVoice}>
+            {citation}
+            {tray}
+            {caption && (
+              <div
+                className="pending-caption"
+                ref={pendingText}
+                dir="auto"
+                data-following={splitDraft || undefined}
                 onClick={() => {
-                  if (!ready) {
-                    if (performance.now() >= micAvailableAt.current) void begin()
-                    return
-                  }
-                  // Keep an open keyboard via mouseDown, but never summon a dismissed one.
-                  if (!matchMedia('(pointer: coarse)').matches)
-                    box.current?.focus({ preventScroll: true })
-                  void send()
+                  if (splitDraft) return
+                  setComposingNext(true)
+                  box.current?.focus({ preventScroll: true })
                 }}
               >
-                {sending && !hasFiles ? '…' : <ComposeIcon send={ready} />}
+                {caption}
+              </div>
+            )}
+            {suggestions.menu}
+            <textarea
+              dir="auto"
+              {...suggestions.props}
+              ref={box}
+              onBlur={() => {
+                suggestions.props.onBlur?.()
+                if (composingNext) setComposingNext(false)
+              }}
+              placeholder={
+                sending ? tr('nextMessage') : a ? tr('caption') : tr('message')
+              }
+              aria-label={caption ? tr('nextMessage') : tr('messageFor') + r.name}
+              rows={1}
+              onPaste={paste}
+              onChange={(e) => updateDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (suggestions.keys(e)) return
+                if (
+                  e.key === 'Enter' &&
+                  !e.shiftKey &&
+                  !e.altKey &&
+                  !e.nativeEvent.isComposing &&
+                  !matchMedia('(pointer:coarse)').matches
+                ) {
+                  e.preventDefault()
+                  if (ready) void send()
+                }
+              }}
+            />
+            <div ref={track} className="draft-track" aria-hidden="true" hidden><div /></div>
+            {offerVoice && (
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                className="primary voice-option"
+                data-ready="false"
+                title={tr('recordVoice')}
+                aria-label={tr('recordVoice')}
+                onClick={() => void begin()}
+              >
+                <Mic />
               </Button>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+            <Button
+              size="icon-lg"
+              className="primary rounded-full"
+              disabled={sending}
+              aria-busy={sending || !!uploading || undefined}
+              data-ready={ready || sending}
+              data-text-pending={(sending && !hasFiles) || undefined}
+              aria-label={ready || sending ? tr('send') : tr('recordVoice')}
+              title={ready || sending ? tr('send') : tr('recordVoice')}
+              onMouseDown={(e) => {
+                if (ready && box.current && e.button === 0) e.preventDefault()
+              }}
+              onClick={() => {
+                if (!ready) {
+                  if (performance.now() >= micAvailableAt.current) void begin()
+                  return
+                }
+                // Keep an open keyboard via mouseDown, but never summon a dismissed one.
+                if (!matchMedia('(pointer: coarse)').matches)
+                  box.current?.focus({ preventScroll: true })
+                void send()
+              }}
+            >
+              <ComposeIcon send={ready || sending} />
+            </Button>
+          </div>
+        )}
+      </div>
     </footer>
   )
 }

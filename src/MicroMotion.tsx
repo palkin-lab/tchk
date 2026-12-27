@@ -1,3 +1,4 @@
+import { Mic, Send } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 import { Badge } from '@/components/ui/badge'
 
@@ -35,67 +36,16 @@ export function useMorph(
   return icon
 }
 
-export function ComposeIcon({
-  send,
-  stop,
-}: {
-  send?: boolean
-  stop?: boolean
-}) {
-  const recording = stop !== undefined
-  const ref = useMorph(
-    !!(stop || send),
-    recording ? 260 : 190,
-    (el, p) => {
-      const [rect, arc, stem] = el.children
-      const n = (a: number, b: number) => a + (b - a) * p
-      const attrs = {
-        x: n(9, recording ? 5 : 11),
-        y: n(2, recording ? 5 : 4),
-        width: n(6, recording ? 14 : 2),
-        height: n(12, recording ? 14 : 16),
-        rx: n(3, recording ? 2 : 1),
-        'fill-opacity': p,
-        'stroke-width': 2 * (1 - p),
-      }
-      for (const [attr, value] of Object.entries(attrs))
-        rect.setAttribute(attr, String(value))
-      stem.setAttribute('opacity', String(Math.max(0, 1 - 2 * p)))
-      arc.setAttribute(
-        'd',
-        'M5 ' +
-          n(10, 11) +
-          'Q' +
-          n(4, 8.5) +
-          ' ' +
-          n(18, 7.5) +
-          ' 12 ' +
-          n(18, 4) +
-          'Q' +
-          n(20, 15.5) +
-          ' ' +
-          n(18, 7.5) +
-          ' 19 ' +
-          n(10, 11),
-      )
-      if (recording) arc.setAttribute('opacity', String(Math.max(0, 1 - 2 * p)))
-    },
-    recording ? false : send,
-  )
+export function SendPlane() {
+  return <Send className="send-plane" aria-hidden="true" />
+}
+
+export function ComposeIcon({ send }: { send: boolean }) {
   return (
-    <svg
-      ref={ref}
-      className="compose-icon"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-    >
-      <rect fill="currentColor" />
-      <path fill="none" />
-      <path d="M12 18V22" />
-    </svg>
+    <span className="compose-icon" data-send={send} aria-hidden="true">
+      <Mic />
+      <SendPlane />
+    </span>
   )
 }
 
@@ -143,9 +93,11 @@ export function PlaybackIcon({ playing }: { playing: boolean }) {
 export function Rolling({
   text,
   count = false,
+  jump = false,
 }: {
   text: string
   count?: boolean
+  jump?: boolean
 }) {
   const old = useRef<HTMLSpanElement>(null),
     current = useRef<HTMLSpanElement>(null)
@@ -159,17 +111,26 @@ export function Rolling({
     if (!next.getClientRects().length) return
     prev.dataset.value = before
     const timing = {
-      duration: count ? 220 : 240,
+      duration: count || jump ? 220 : 240,
       easing: 'cubic-bezier(.33,0,.67,1)',
     }
     const move = (y: number) => ({
       transform: 'translateY(' + y + '%)',
       opacity: y ? 0 : 1,
     })
+    const offset = jump && parseInt(text) + Number(text.endsWith('+')) <
+      parseInt(before) + Number(before.endsWith('+')) ? -100 : 100
     const animations = [
-      prev.animate([move(0), move(-100)], timing),
-      next.animate([move(100), move(0)], timing),
+      prev.animate([move(0), move(-offset)], timing),
+      next.animate([move(offset), move(0)], timing),
     ]
+    if (jump) {
+      const badge = next.closest<HTMLElement>('.jump-count')!
+      const end = badge.offsetWidth
+      const start = Math.max(21, prev.scrollWidth + 10)
+      if (start !== end)
+        animations.push(badge.animate([{ width: start + 'px' }, { width: end + 'px' }], timing))
+    }
     if (count) {
       const badge = next.closest<HTMLElement>('[data-slot=badge]')!
       const diff = prev.scrollWidth - next.scrollWidth
@@ -193,7 +154,7 @@ export function Rolling({
       animations.forEach((a) => a.cancel())
       delete prev.dataset.value
     }
-  }, [text, count])
+  }, [text, count, jump])
   return (
     <span className="micro-roll">
       <span aria-hidden="true" ref={old} />
